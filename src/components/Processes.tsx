@@ -8,7 +8,7 @@ import { IconSearch, IconStop, IconFolder, IconBroom, IconGamepad, IconBolt, Ico
 
 type Filter = 'all' | 'app' | 'game' | 'background' | 'system';
 type SortKey = 'name' | 'cpu' | 'mem' | 'gpu' | 'kind';
-type Row = { id: string; name: string; cpu: number; mem: number; gpu: number | null; count: number; kind: Kind; prio: Level; path: string; pids: number[]; exe: string; pid?: number };
+type Row = { id: string; name: string; cpu: number; mem: number; gpu: number | null; count: number; kind: Kind; prio: Level; path: string; pids: number[]; exe: string; pid?: number; frozen?: number };
 
 export const LEVELS: Level[] = ['low', 'below', 'normal', 'above', 'high'];
 const isLocked = (k: Kind) => k === 'system' || k === 'self';
@@ -44,7 +44,7 @@ export function Processes() {
     const base: Row[] =
       grouped || !expert
         ? procs.groups.map((g) => ({ ...g, gpu: g.gpu ?? null }))
-        : procs.flat.map((p) => ({ id: 'pid:' + p.pid, name: p.name, cpu: p.cpu, mem: p.mem, gpu: p.gpu, count: 1, kind: p.kind, prio: p.prio, path: p.path, pids: [p.pid], exe: p.name, pid: p.pid }));
+        : procs.flat.map((p) => ({ id: 'pid:' + p.pid, name: p.name, cpu: p.cpu, mem: p.mem, gpu: p.gpu, count: 1, kind: p.kind, prio: p.prio, path: p.path, pids: [p.pid], exe: p.name, pid: p.pid, frozen: p.frozen ? 1 : 0 }));
     const needle = q.trim().toLowerCase();
     return base
       .filter((r) => (filter === 'all' ? true : filter === 'system' ? isLocked(r.kind) : r.kind === filter))
@@ -84,6 +84,11 @@ export function Processes() {
     if (res.ok) toast(t('procs.killed', { name: r.name }), 'ok');
     else toast(errorText(res.error), 'error');
     setConfirm(null);
+  };
+  const thaw = async (r: Row) => {
+    const res = r.pid ? await window.api.unfreezePid(r.pid) : await window.api.unfreezeGroup(r.id);
+    if (res.ok) toast(t('procs.thawed', { name: r.name }), 'ok');
+    else toast(errorText(res.error), 'error');
   };
   const prio = async (r: Row, level: Level) => {
     const res = r.pid ? await window.api.prioPid(r.pid, level) : await window.api.prioGroup(r.id, level);
@@ -138,11 +143,11 @@ export function Processes() {
           {!procs && <div className="empty">{t('common.loading')}</div>}
           {procs && rows.length === 0 && <div className="empty">{t('procs.none')}</div>}
           {rows.slice(0, 400).map((r) => (
-            <ProcRow key={r.id} r={r} expert={expert} gpu={hasGpu} on={sel === r.id} locale={locale} onSelect={() => setSel(r.id === sel ? null : r.id)} onKill={() => setConfirm(r)} />
+            <ProcRow key={r.id} r={r} expert={expert} gpu={hasGpu} on={sel === r.id} locale={locale} onSelect={() => setSel(r.id === sel ? null : r.id)} onKill={() => setConfirm(r)} onThaw={() => thaw(r)} />
           ))}
         </div>
       </div>
-      {selected && <ActionBar r={selected} onKill={() => setConfirm(selected)} onPrio={(l) => prio(selected, l)} />}
+      {selected && <ActionBar r={selected} onKill={() => setConfirm(selected)} onPrio={(l) => prio(selected, l)} onThaw={() => thaw(selected)} />}
       {confirm && (
         <Dialog
           title={t('procs.confirm.title', { name: confirm.name })}
@@ -168,7 +173,7 @@ export function Processes() {
   );
 }
 
-const ProcRow = memo(function ProcRow({ r, expert, gpu, on, locale, onSelect, onKill }: { r: Row; expert: boolean; gpu: boolean; on: boolean; locale: string; onSelect: () => void; onKill: () => void }) {
+const ProcRow = memo(function ProcRow({ r, expert, gpu, on, locale, onSelect, onKill, onThaw }: { r: Row; expert: boolean; gpu: boolean; on: boolean; locale: string; onSelect: () => void; onKill: () => void; onThaw: () => void }) {
   const heavy = r.cpu >= 25 ? 'hot' : r.cpu >= 8 ? 'warm' : '';
   return (
     <div className={`tr ${expert ? 'expert' : ''} ${on ? 'on' : ''}`} onClick={onSelect} data-testid="proc-row" data-name={r.name}>
@@ -176,6 +181,11 @@ const ProcRow = memo(function ProcRow({ r, expert, gpu, on, locale, onSelect, on
         <AppIcon path={r.path} kind={r.kind} />
         <span className="ellipsis">{r.name}</span>
         {r.count > 1 && <span className="cnt">{r.count}</span>}
+        {!!r.frozen && (
+          <span className="kind-badge frozen-badge" title={t('procs.frozen')} data-testid="frozen-badge">
+            ❄ {t('procs.frozen')}
+          </span>
+        )}
         {r.pid !== undefined && <span className="faint small mono">{r.pid}</span>}
       </span>
       <span className="td">
@@ -194,6 +204,21 @@ const ProcRow = memo(function ProcRow({ r, expert, gpu, on, locale, onSelect, on
             <IconShield size={15} />
           </span>
         ) : (
+          <>
+          {!!r.frozen && (
+            <button
+              className="btn icon ghost sm"
+              title={t('procs.thaw')}
+              aria-label={t('procs.thaw')}
+              onClick={(e) => {
+                e.stopPropagation();
+                onThaw();
+              }}
+              data-testid="thaw-btn"
+            >
+              ❄
+            </button>
+          )}
           <button
             className="btn icon ghost sm kill-btn"
             title={t('procs.kill')}
@@ -206,6 +231,7 @@ const ProcRow = memo(function ProcRow({ r, expert, gpu, on, locale, onSelect, on
           >
             <IconStop size={16} />
           </button>
+          </>
         )}
       </span>
     </div>
@@ -230,7 +256,7 @@ function AppIcon({ path, kind }: { path: string; kind: Kind }) {
   return src ? <img className="app-ic" src={src} alt="" /> : <span className={`app-ic dot k-${kind}`} />;
 }
 
-function ActionBar({ r, onKill, onPrio }: { r: Row; onKill: () => void; onPrio: (l: Level) => void }) {
+function ActionBar({ r, onKill, onPrio, onThaw }: { r: Row; onKill: () => void; onPrio: (l: Level) => void; onThaw: () => void }) {
   const boost = useStore((s) => s.settings.boost);
   const locked = isLocked(r.kind);
   const isGame = boost.games.includes(r.name);
@@ -261,6 +287,11 @@ function ActionBar({ r, onKill, onPrio }: { r: Row; onKill: () => void; onPrio: 
         </span>
       ) : (
         <>
+          {!!r.frozen && (
+            <button className="btn sm primary" onClick={onThaw} title={t('procs.thaw.tip')} data-testid="bar-thaw">
+              ❄ {t('procs.thaw')}
+            </button>
+          )}
           <label className="prio-pick">
             <span className="small muted">{t('procs.col.prio')}</span>
             <select className="select sm" value={r.prio} onChange={(e) => onPrio(e.target.value as Level)} data-testid="prio-select">

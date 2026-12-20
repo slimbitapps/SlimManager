@@ -151,7 +151,7 @@ class Tweaks {
   }
   /** Was dieses System kann (für die Oberfläche) */
   caps() {
-    return { freeze: true, cores: this.win, trim: this.win, power: this.win, services: this.win };
+    return { freeze: true, cores: this.win, trim: this.win, power: this.win, services: this.win, freezeApps: !this.win };
   }
 
   // ------------------------------------------------------------ Notizbuch (undo.json)

@@ -60,6 +60,8 @@ export interface ProcGroup {
   count: number;
   kind: Kind;
   prio: Level;
+  /** Wie viele Prozesse der App gerade eingefroren sind */
+  frozen?: number;
   pids?: number[];
   path?: string;
   exe?: string;
@@ -77,6 +79,8 @@ export interface Proc {
   user: string;
   prio: Level;
   kind: Kind;
+  /** vom Boost eingefroren */
+  frozen?: boolean;
 }
 
 export type BoostMode = 'game' | 'focus';

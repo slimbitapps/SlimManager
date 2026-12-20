@@ -157,6 +157,8 @@ export async function createApi(role: 'main' | 'overlay' = 'main'): Promise<Api>
     killPid: c('procs:killPid') as Api['killPid'],
     prioGroup: c('procs:prio') as Api['prioGroup'],
     prioPid: c('procs:prioPid') as Api['prioPid'],
+    unfreezeGroup: c('procs:unfreeze') as Api['unfreezeGroup'],
+    unfreezePid: c('procs:unfreezePid') as Api['unfreezePid'],
     reveal: c('procs:reveal') as Api['reveal'],
     icon: c('icon:get') as Api['icon'],
     getBoost: c('boost:get') as Api['getBoost'],

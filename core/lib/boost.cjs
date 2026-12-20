@@ -21,7 +21,9 @@ const LAUNCHER = /^(steam|steamwebhelper|steamservice|gameoverlayui.*|epicgamesl
  * Telemetrie, Hersteller-Helfer. Alles andere ohne Fenster (z. B. Kommandozeilen-Programme, Downloads,
  * Entwickler-Werkzeuge) wird höchstens gebremst – einfrieren nur, wenn man es selbst auf die Liste setzt.
  */
-const BALLAST = /(updat|crashpad|crashhandler|crashreport|telemetry|onedrive|dropbox|googledrivefs|google ?drive|icloud|adobe ?ipc|adobe ?desktop ?service|armsvc|acrotray|creative ?cloud|ccxprocess|cclibrary|coresync|cortana|widgets|phoneexperiencehost|yourphone|phonelink|skypebridge|keystone|jusched|jucheck|ituneshelper|lenovo ?vantage|supportassist|armoury ?crate|nvtelemetry|ms-teams.*update|teams.*background)/i;
+const BALLAST = /(updat|crashpad|crashhandler|crashreport|telemetry|onedrive|dropbox|googledrivefs|google ?drive|icloud|adobe ?ipc|adobe ?desktop ?service|armsvc|acrotray|creative ?cloud|ccxprocess|cclibrary|coresync|cortana|widgets|phoneexperiencehost|yourphone|phonelink|skypebridge|keystone|jusched|jucheck|ituneshelper|lenovo ?vantage|supportassist|armoury ?crate|nvtelemetry|ms-teams.*update|teams.*background|googlesoftwareupdate|softwareupdate|photoanalysis|photolibraryd|mediaanalysisd|suggestd|knowledge-agent|parsecd|spotlightknowledge|duetexpertd|amsengagementd|gamed)/i;
+/** Mac: Apps, die nie automatisch eingefroren werden (Terminal & Co. – sonst hängt die eigene Arbeit) */
+const NEVER_FREEZE = /^(terminal|iterm2?|warp|alacritty|kitty|ghostty|xcode|activity monitor|aktivitätsanzeige|system settings|systemeinstellungen|system preferences|slimmanager|claude)$/i;
 
 /** Standard-Ausnahmen: Programme, die man beim Zocken/Arbeiten typischerweise nebenbei braucht */
 const DEFAULT_EXCEPTIONS = [
@@ -60,7 +62,7 @@ const inList = (list, p) => (list || []).some((e) => matches(e, p));
  * @param {ReturnType<import('./procs.cjs').normalize>} procs
  * @param {{mode?: 'game'|'focus', targetApp?: string, cfg?: any, exceptions?: string[], anyPrio?: boolean}} opts
  */
-function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions = [], anyPrio = false } = {}) {
+function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions = [], anyPrio = false, idleApps = false, skip = null } = {}) {
   const target = String(targetApp || '').toLowerCase();
   const plan = { raise: [], lower: [], freeze: [], kill: [], cores: [], trim: [], kept: [] };
   // Art einer ganzen App: "Hintergrund" nur, wenn ALLE ihre Prozesse Hintergrund sind (sonst würde z. B. ein Browser-Helfer eingefroren)
@@ -92,7 +94,10 @@ function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions 
     if (!other) continue;
     // Automatisch nur bekannter Ballast, und nur wenn die ganze App im Hintergrund läuft (kein Browser-Helfer o. Ä.)
     const ballast = cfg.freezeBg && appKind.get(p.app) === 'background' && BALLAST.test(`${p.name} ${p.app}`);
-    const freeze = !launcher && (inList(cfg.freezeList, p) || ballast);
+    // Mac, nur Gaming: auch ruhende Apps einfrieren (der Mac hat weder Kern-Begrenzung noch Energieplan – das ist sein Ausgleich).
+    // Ausnahmen-Liste, Launcher, Terminal & Co. bleiben verschont.
+    const idle = idleApps && mode === 'game' && cfg.freezeApps === true && appKind.get(p.app) === 'app' && !NEVER_FREEZE.test(p.app);
+    const freeze = !launcher && !(skip && skip.has(p.pid)) && (inList(cfg.freezeList, p) || ballast || idle);
     if (freeze) plan.freeze.push(p.pid);
     // Fokus: Du arbeitest gerade in deinen Apps → nur bekannten Hintergrund-Ballast bremsen, nie Apps oder ihre Helfer
     // (sonst ruckelt z. B. der Browser beim Scrollen). Gaming: alles außer dem Spiel tritt zurück.
@@ -140,11 +145,11 @@ class Boost extends EventEmitter {
       if (this.session) await this.doStop(false);
       const mode = opts.mode === 'focus' ? 'focus' : 'game';
       const cfg = opts.cfg || {};
-      const plan = planBoost(procs, { ...opts, mode, cfg, anyPrio: !!this.background });
+      const plan = planBoost(procs, { ...opts, mode, cfg, anyPrio: !!this.background, idleApps: !!this.background });
       const changed = new Map();
       const result = { raised: 0, lowered: 0, closed: 0, frozen: 0, cores: 0, trimmed: 0, kept: plan.kept.length, power: null, services: null, raiseError: null };
       const byPid = new Map(procs.map((p) => [p.pid, p]));
-      const session = { mode, app: opts.targetApp || '', startedAt: Date.now(), changed, frozen: [], cores: [], auto: !!opts.auto, result, cfg, exceptions: opts.exceptions || [], seen: new Set(procs.map((p) => p.pid)), stats: { n: 0, cpu: 0, gpu: 0, gpuN: 0, maxCpuTemp: null, maxGpuTemp: null } };
+      const session = { mode, app: opts.targetApp || '', startedAt: Date.now(), changed, frozen: [], thawed: new Set(), cores: [], auto: !!opts.auto, result, cfg, exceptions: opts.exceptions || [], seen: new Set(procs.map((p) => p.pid)), stats: { n: 0, cpu: 0, gpu: 0, gpuN: 0, maxCpuTemp: null, maxGpuTemp: null } };
       this.session = session;
 
       // 1. Prioritäten
@@ -209,7 +214,7 @@ class Boost extends EventEmitter {
     const fresh = procs.filter((p) => !s.seen.has(p.pid));
     if (!fresh.length) return;
     fresh.forEach((p) => s.seen.add(p.pid));
-    const plan = planBoost(fresh, { mode: s.mode, targetApp: s.app, cfg: { ...s.cfg, closeList: [] }, exceptions: s.exceptions, anyPrio: !!this.background });
+    const plan = planBoost(fresh, { mode: s.mode, targetApp: s.app, cfg: { ...s.cfg, closeList: [] }, exceptions: s.exceptions, anyPrio: !!this.background, skip: s.thawed });
     for (const pid of plan.raise) if (setPriority(pid, 'high', this.setter).ok) s.changed.set(pid, 'normal');
     for (const pid of plan.lower) this.lowerOne(pid, 'normal');
     if (this.tweaks && plan.freeze.length) {
@@ -220,6 +225,33 @@ class Boost extends EventEmitter {
         s.result.frozen += f.length;
       });
     }
+  }
+
+  /** Welche Prozesse sind gerade durch den Boost eingefroren? */
+  frozenPids() {
+    return new Set(this.session?.frozen || []);
+  }
+
+  /**
+   * Einzelne Programme wieder auftauen, ohne den Boost zu beenden (Klick in der Prozessliste).
+   * Sie bleiben aufgetaut – auch wenn sie später neu auftauchen, werden sie nicht erneut eingefroren.
+   * @returns {Promise<number>} Anzahl aufgetauter Prozesse
+   */
+  unfreezePids(pids) {
+    return this.queue(async () => {
+      const s = this.session;
+      if (!s || !this.tweaks) return 0;
+      const mine = new Set(s.frozen);
+      const list = [...new Set(pids)].filter((p) => mine.has(p));
+      if (!list.length) return 0;
+      await this.tweaks.unfreeze(list);
+      const gone = new Set(list);
+      s.frozen = s.frozen.filter((p) => !gone.has(p));
+      s.result.frozen = s.frozen.length;
+      list.forEach((p) => s.thawed.add(p));
+      this.emit('change', this.state());
+      return list.length;
+    });
   }
 
   /** Messwerte während des Boosts mitschreiben (für die Zusammenfassung). */

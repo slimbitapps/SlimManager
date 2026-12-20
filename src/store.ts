@@ -220,6 +220,6 @@ export function toast(text: string, kind: Toast['kind'] = 'info', ms = 3200) {
 
 /** Fehlercode vom Hauptprozess → verständlicher Text */
 export function errorText(code?: string) {
-  const known = ['admin', 'protected', 'gone', 'no-game', 'failed', 'no-control'];
+  const known = ['admin', 'protected', 'gone', 'no-game', 'failed', 'no-control', 'not-frozen'];
   return t(`err.${known.includes(code || '') ? code : 'failed'}` as TKey);
 }

@@ -1718,3 +1718,10 @@
 .tauri.platform-win32 .sidebar {
   padding-top: 14px;
 }
+
+/* Eingefrorene Programme in der Prozessliste */
+.kind-badge.frozen-badge {
+  background: color-mix(in srgb, #5ac8fa 22%, transparent);
+  color: #5ac8fa;
+  white-space: nowrap;
+}

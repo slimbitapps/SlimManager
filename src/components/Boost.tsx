@@ -15,7 +15,7 @@ export function BoostView() {
   const b = useStore((s) => s.settings.boost);
   const procs = useStore((s) => s.procs);
   const stats = useStore((s) => s.stats);
-  const [caps, setCaps] = useState<Caps>({ freeze: true, cores: false, trim: false, power: false, services: false });
+  const [caps, setCaps] = useState<Caps>({ freeze: true, cores: false, trim: false, power: false, services: false, freezeApps: false });
   const [pick, setPick] = useState('');
   const [starting, setStarting] = useState(false);
   const [, tick] = useState(0);
@@ -130,6 +130,11 @@ export function BoostView() {
               <Row label={t('boost.lower')} desc={t('boost.lower.desc')}>
                 <Switch on={cfg.lowerOthers} onChange={(lowerOthers) => setCfg({ lowerOthers })} />
               </Row>
+              {mode === 'game' && caps.freezeApps && (
+                <Row label={t('boost.freezeApps')} desc={t('boost.freezeApps.desc')}>
+                  <Switch on={cfg.freezeApps} onChange={(freezeApps) => setCfg({ freezeApps })} testId="opt-freeze-apps" />
+                </Row>
+              )}
               {mode === 'game' && caps.cores && (
                 <Row label={t('boost.cores')} desc={t('boost.cores.desc')}>
                   <Switch on={cfg.cores} onChange={(cores) => setCfg({ cores })} />

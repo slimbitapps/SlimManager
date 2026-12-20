@@ -39,7 +39,7 @@ export interface Settings {
     hotkey: boolean;
     games: string[];
     exceptions: string[];
-    game: { raiseGame: boolean; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; cores: boolean; power: boolean; trimRam: boolean; services: boolean };
+    game: { raiseGame: boolean; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; cores: boolean; power: boolean; trimRam: boolean; services: boolean; freezeApps: boolean };
     focus: { lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; quiet: boolean; services: boolean };
   };
   overlay: OverlayCfg;
@@ -97,11 +97,13 @@ export interface Api {
   killPid(pid: number): Promise<Result>;
   prioGroup(id: string, level: Level): Promise<Result>;
   prioPid(pid: number, level: Level): Promise<Result>;
+  unfreezeGroup(id: string): Promise<Result>;
+  unfreezePid(pid: number): Promise<Result>;
   reveal(path: string): Promise<void>;
   icon(path: string): Promise<string | null>;
   getBoost(): Promise<BoostState>;
   startBoost(app: string, mode?: BoostMode): Promise<Result>;
-  boostCaps(): Promise<{ freeze: boolean; cores: boolean; trim: boolean; power: boolean; services: boolean }>;
+  boostCaps(): Promise<{ freeze: boolean; cores: boolean; trim: boolean; power: boolean; services: boolean; freezeApps?: boolean }>;
   stopBoost(): Promise<Result>;
   getGame(): Promise<string | null>;
   setOverlay(on: boolean): Promise<void>;

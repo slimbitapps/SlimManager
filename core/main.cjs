@@ -360,6 +360,8 @@ function selfPids() {
 
 function onProcs(list) {
   const flat = normalize(list, { cores: monitor.static?.cores || os.cpus().length, selfPids: selfPids(), games: settings.data.boost.games });
+  const frozen = boost.frozenPids();
+  if (frozen.size) for (const p of flat) p.frozen = frozen.has(p.pid);
   const groups = group(flat).sort((x, y) => y.cpu - x.cpu || y.mem - x.mem);
   procCache = { flat, groups, at: Date.now() };
   if (rendererWants() && winVisible()) send('procs', procCache);
@@ -408,6 +410,16 @@ function killPid(pid) {
   const r = killPids([pid]);
   setTimeout(() => monitor.procTick(true), 400);
   return { ok: r.ok > 0, error: r.error };
+}
+/** Eingefrorene Programme einzeln wieder auftauen (Windows und Mac) */
+async function thawPids(pids) {
+  const n = await boost.unfreezePids(pids);
+  setTimeout(() => monitor.procTick(true), 300);
+  return { ok: n > 0, error: n ? undefined : 'not-frozen' };
+}
+function thawGroup(id) {
+  const g = findGroup(id);
+  return g ? thawPids(g.pids) : { ok: false, error: 'gone' };
 }
 function prioPids(pids, level) {
   if (!LEVELS.includes(level)) return { ok: false, error: 'bad-level' };
@@ -661,6 +673,8 @@ const RPC = {
   'procs:killPid': (pid) => killPid(Number(pid)),
   'procs:prio': (id, level) => prioGroup(String(id), String(level)),
   'procs:prioPid': (pid, level) => prioPids([Number(pid)], String(level)),
+  'procs:unfreeze': (id) => thawGroup(String(id)),
+  'procs:unfreezePid': (pid) => thawPids([Number(pid)]),
   'procs:reveal': (p) => reveal(p),
   'icon:get': (p) => appIcon(p, { dir: USERDATA, winSampler: monitor.ws }),
   'boost:get': () => boost.state(),

@@ -129,7 +129,7 @@ function group(procs) {
     const key = p.kind === 'system' ? 'sys:' + p.name.toLowerCase() : p.app.toLowerCase();
     let g = map.get(key);
     if (!g) {
-      g = { id: key, name: p.kind === 'system' ? p.name.replace(/\.exe$/i, '') : p.app, cpu: 0, mem: 0, gpu: null, pids: [], count: 0, kind: p.kind, prio: p.prio, path: p.path, exe: p.name };
+      g = { id: key, name: p.kind === 'system' ? p.name.replace(/\.exe$/i, '') : p.app, cpu: 0, mem: 0, gpu: null, pids: [], count: 0, frozen: 0, kind: p.kind, prio: p.prio, path: p.path, exe: p.name };
       map.set(key, g);
     }
     g.cpu += p.cpu;
@@ -137,6 +137,7 @@ function group(procs) {
     if (p.gpu !== null) g.gpu = Math.min(100, (g.gpu || 0) + p.gpu);
     g.pids.push(p.pid);
     g.count += 1;
+    if (p.frozen) g.frozen += 1;
     if (KIND_RANK[p.kind] > KIND_RANK[g.kind]) g.kind = p.kind;
     // Hauptprozess = der mit dem kürzesten Namen (z. B. "chrome.exe" statt "chrome_crashpad.exe")
     if (p.name.length < g.exe.length) {
