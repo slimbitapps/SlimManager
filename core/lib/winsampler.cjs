@@ -57,7 +57,8 @@ while ($true) {
       $prio = 8; try { $prio = $p.BasePriority } catch {}
       $ws = 0; try { $ws = $p.WorkingSet64 } catch {}
       $win = 0; try { if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $win = 1 } } catch {}
-      [void]$sb.Append($id).Append($T).Append($p.ProcessName).Append($T).Append($cpu).Append($T).Append($ws).Append($T).Append($prio).Append($T).Append($win).Append($T).Append(0).Append($T).Append($file).Append($N)
+      $sess = 0; try { $sess = $p.SessionId } catch {}
+      [void]$sb.Append($id).Append($T).Append($p.ProcessName).Append($T).Append($cpu).Append($T).Append($ws).Append($T).Append($prio).Append($T).Append($win).Append($T).Append(0).Append($T).Append($sess).Append($T).Append($file).Append($N)
     }
     foreach ($k in @($paths.Keys)) { if (-not $seen.ContainsKey($k)) { $paths.Remove($k) } }
     [Console]::Out.Write($sb.ToString())
@@ -94,8 +95,8 @@ const PSEUDO = new Set(['Idle', 'System', 'Registry', 'Memory Compression', 'Sec
 /**
  * Ausgabe von "P" → Liste im Format von systeminformation (damit procs.cjs gleich bleibt).
  * CPU in % der GESAMTEN CPU aus der Differenz der Rechenzeit seit der letzten Messung.
- * @param {string} text  Zeilen "pid \t name \t cpu-ms \t workingset \t basis-priorität \t fenster \t eltern \t datei"
- *                       (ältere Form ohne fenster/eltern wird auch verstanden)
+ * @param {string} text  Zeilen "pid \t name \t cpu-ms \t workingset \t basis-priorität \t fenster \t eltern \t sitzung \t datei"
+ *                       (ältere Formen ohne sitzung bzw. ohne fenster/eltern werden auch verstanden)
  * @param {Map<number, number>} prev  pid → cpu-ms der letzten Messung (wird aktualisiert)
  */
 function parseWinProcs(text, prev, dtMs, cores) {
@@ -111,13 +112,16 @@ function parseWinProcs(text, prev, dtMs, cores) {
     const before = prev.get(pid);
     const cpu = before !== undefined && dtMs > 0 ? Math.max(0, ((cpuMs - before) / (dtMs * Math.max(1, cores))) * 100) : 0;
     const full = f.length >= 8;
-    const file = f.slice(full ? 7 : 5).join('\t').trim();
+    const withSession = f.length >= 9;
+    const file = f.slice(withSession ? 8 : full ? 7 : 5).join('\t').trim();
     const name = file ? path.win32.basename(file) : PSEUDO.has(f[1]) ? f[1] : `${f[1]}.exe`;
     list.push({
       pid,
       parentPid: full ? Number(f[6]) || 0 : 0,
       // Hat der Prozess ein sichtbares Fenster? (null = unbekannt)
       win: full ? f[5] === '1' : null,
+      // Windows-Sitzung: 0 = Dienste und Treiber (null = unbekannt)
+      session: withSession ? Number(f[7]) : null,
       name,
       cpu: Math.round(cpu * 10) / 10,
       memRss: (Number(f[3]) || 0) / 1024,

@@ -42,7 +42,7 @@ const BALLAST = /(updat|crashpad|crashhandler|crashreport|telemetry|onedrive|dro
  * Effizienzmodus geschickt: Ton, Eingabe (Touchpad, Stift, Tastatur-Tasten), Netzwerk, Bluetooth, Grafik-Treiber,
  * Lüfter/Akku/Thunderbolt, Virenschutz, VPN, Passwort-Manager, virtuelle Maschinen.
  */
-const ESSENTIAL = /(audio|sound|realtek|rtkaud|rtkngui|nahimic|dolby|waves|maxxaudio|\bdts\b|sonic ?studio|voicemeeter|synaptics|syntp|\belan|etdctrl|touchpad|precision ?touch|wacom|\bpen ?service|tablet|keyboard|hotkey|hkcmd|fnhotkey|atkosd|atkhotkey|asus ?optimization|bluetooth|btstack|wireless|wlan|wi-?fi|killer|intel.*(graphics|gfx|dptf|dynamic tuning|thermal|innovation)|igfx|igcc|\bipf|dptf|thunderbolt|displaylink|\bdock|battery|charg|thermal|fan ?control|cooling|fingerprint|biometric|smartcard|\btpm|bitlocker|defender|security|antivir|virus|avast|\bavg\b|kaspersky|\bavp\b|bitdefender|vsserv|\beset|ekrn|egui|norton|symantec|mcafee|sophos|malwarebytes|mbam|crowdstrike|csfalcon|sentinel|cylance|trend ?micro|f-?secure|webroot|avira|vpn|wireguard|openvpn|tailscale|zerotier|anyconnect|forti|globalprotect|pangps|nordvpn|protonvpn|expressvpn|mullvad|\bwarp|1password|bitwarden|keepass|dashlane|lastpass|vmware|virtualbox|vbox|hyper-?v|vmmem|\bwsl|docker|msedgewebview|webview2|\bslimmanager)/i;
+const ESSENTIAL = /(audio|sound|realtek|rtkaud|rtkngui|nahimic|dolby|waves|maxxaudio|\bdts\b|sonic ?studio|voicemeeter|synaptics|syntp|\belan|etdctrl|touchpad|precision ?touch|wacom|\bpen ?service|tablet|keyboard|hotkey|hkcmd|fnhotkey|atkosd|atkhotkey|asus ?optimization|bluetooth|btstack|wireless|wlan|wi-?fi|killer|intel.*(graphics|gfx|dptf|dynamic tuning|thermal|innovation)|igfx|igcc|\bipf|dptf|thunderbolt|displaylink|\bdock|battery|charg|thermal|fan ?control|cooling|fingerprint|biometric|smartcard|\btpm|bitlocker|defender|security|antivir|virus|avast|\bavg\b|kaspersky|\bavp\b|bitdefender|vsserv|\beset|ekrn|egui|norton|symantec|mcafee|sophos|malwarebytes|mbam|crowdstrike|csfalcon|sentinel|cylance|trend ?micro|f-?secure|webroot|avira|vpn|wireguard|openvpn|tailscale|zerotier|anyconnect|forti|globalprotect|pangps|nordvpn|protonvpn|expressvpn|mullvad|\bwarp|1password|bitwarden|keepass|dashlane|lastpass|vmware|virtualbox|vbox|hyper-?v|vmmem|\bwsl|docker|msedgewebview|webview2|nvcontainer|nvdisplay|nvsphelper|nvidia ?share|nvidia ?web ?helper|amdrs|radeon|amdow|atiesrxx|atieclxx|\bslimmanager)/i;
 
 /** Entwickler-Werkzeuge und Kommandozeilen-Programme: nur eingefroren, wenn sie zu nichts Benutztem gehören (Extrem) */
 const DEV = /^(node|python\d*|pythonw|java|javaw|dotnet|ruby|php|perl|go|cargo|rustc|rust-analyzer|git|git-remote.*|ssh|ssh-agent|sshd|code|code helper.*|devenv|msbuild|vbcscompiler|servicehub.*|gradle|npm|npx|deno|bun|conhost|openconsole|windowsterminal|wt|cmd|powershell|pwsh|bash|zsh|sh|fish|tmux|qemu.*|postgres|mysqld|mongod|redis-server|nginx|httpd|ollama|lm ?studio|curl|wget|ffmpeg|handbrake.*|7z|winrar|rsync|robocopy)(\.exe)?$/i;
@@ -57,6 +57,8 @@ const SHELLS = /^(cmd|powershell|pwsh|windowsterminal|openconsole|wt|bash|zsh|fi
 const EXTRA_WIN = /^(widgets|widgetservice|widgetboard|phoneexperiencehost|yourphone|crossdeviceresume|crossdeviceservice|gamebar|gamebarftserver|gamebarpresencewriter|cortana|copilot|aggregatorhost|compattelrunner|devicecensus|backgroundtaskhost|musnotification|musnotifyicon|usocoreworker|mousocoreworker|tiworker|trustedinstaller|sihclient|wuauclt|dmclient|searchprotocolhost|searchfilterhost|securityhealthsystray|onedrivestandaloneupdater|microsoftedgeupdate|msedgeupdate|feedbackhub|people|hxtsr|hxoutlook|hxcalendarappimm|microsoft\.photos|video\.ui|skypeapp|skypebackgroundhost|defrag|dfrgui|cleanmgr|dismhost|sdiagnhost|msdt|wermgr|werfault|wsqmcons|compkgsrv|mobsync|printisolationhost|splwow64|wpcmon|sppextcomobj|slui)(\.exe)?$/i;
 
 const LEVELS = ['standard', 'high', 'extreme'];
+/** Schonfrist für neu gestartete Programme, bevor sie automatisch eingeschränkt werden */
+const GRACE_MS = 30_000;
 const levelNo = (l) => Math.max(0, LEVELS.indexOf(l));
 
 // ------------------------------------------------------------------ Windows-Dienste je Stufe
@@ -72,11 +74,12 @@ const SVC_HIGH = [
 const SVC_FOCUS = ['XblAuthManager', 'XblGameSave', 'XboxNetApiSvc', 'XboxGipSvc', 'GamingServices', 'GamingServicesNet', 'BcastDVRUserService'];
 /** Extrem: alles Verzichtbare (Drucken, Benachrichtigungen, Geräte-Sync, Diagnose …) – fremde Dienste kommen dazu */
 const SVC_EXTREME = [
-  // Nicht dabei: E-Mail-/Kalender-Sync (OneSyncSvc, UnistoreSvc), Medientasten (NPSMSvc), Kamera, Bildschirmtastatur, Anmeldung
-  'Spooler', 'PrintNotify', 'PrintWorkflowUserSvc', 'McpManagementService', 'Fax', 'stisvc', 'WiaRpc', 'TapiSrv', 'WpnService', 'WpnUserService', 'CDPSvc', 'CDPUserSvc',
-  'MessagingService', 'PimIndexMaintenanceSvc', 'PhoneSvc', 'SSDPSrv', 'upnphost', 'AarSvc', 'whesvc', 'WpcMonSvc', 'Wecsvc', 'AJRouter', 'ALG', 'PeerDistSvc', 'NcdAutoSetup',
-  'iphlpsvc', 'DPS', 'WdiServiceHost', 'WdiSystemHost', 'diagsvc', 'diagnosticshub.standardcollector.service', 'SEMgrSvc', 'RemoteRegistry', 'WalletService', 'wercplsupport',
-  'TroubleshootingSvc', 'DusmSvc', 'lmhosts', 'SharedRealitySvc', 'MixedRealityOpenXRSvc', 'perceptionsimulation', 'spectrum',
+  // Nicht dabei (sonst hängt etwas): Netzwerk (IP-Hilfe, Datennutzung, NetBIOS, Netzwerk-Diagnose), Benachrichtigungen
+  // und Geräte-Plattform (Startmenü/Info-Center), E-Mail-/Kalender-Sync, Medientasten, Kamera, Bildschirmtastatur, Anmeldung
+  'Spooler', 'PrintNotify', 'PrintWorkflowUserSvc', 'McpManagementService', 'Fax', 'stisvc', 'WiaRpc', 'TapiSrv',
+  'MessagingService', 'PimIndexMaintenanceSvc', 'PhoneSvc', 'SSDPSrv', 'upnphost', 'AarSvc', 'whesvc', 'WpcMonSvc', 'Wecsvc', 'AJRouter', 'ALG', 'PeerDistSvc',
+  'diagsvc', 'diagnosticshub.standardcollector.service', 'SEMgrSvc', 'RemoteRegistry', 'WalletService', 'wercplsupport',
+  'TroubleshootingSvc', 'SharedRealitySvc', 'MixedRealityOpenXRSvc', 'perceptionsimulation', 'spectrum',
 ];
 /** Diese Dienste gehören zum Spielen – beim Zocken nie anhalten */
 const GAME_SVC = /(steam|epic|riot|vanguard|\bvgc|battleye|beservice|easyanticheat|faceit|\bea ?app|origin|ubisoft|uplay|gog|battle\.net|blizzard|xbox|xbl|gamingservices|nvdisplay|nvcontainer|nvidia|\bamd|radeon|rtss|afterburner|razer|logitech|corsair|steelseries|discord)/i;
@@ -119,7 +122,7 @@ const inList = (list, p) => (list || []).some((e) => matches(e, p));
  * @param {{mode?: 'game'|'focus', targetApp?: string, cfg?: any, exceptions?: string[], anyPrio?: boolean}} opts
  *   cfg.level = 'standard' | 'high' | 'extreme'
  */
-function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions = [], anyPrio = false } = {}) {
+function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions = [], anyPrio = false, young = null } = {}) {
   const target = String(targetApp || '').toLowerCase();
   const lvl = levelNo(cfg.level);
   const plan = { level: LEVELS[lvl], raise: [], hiqos: [], lower: [], freeze: [], eco: [], kill: [], cores: [], trim: [], kept: [] };
@@ -153,6 +156,9 @@ function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions 
       continue;
     }
     if (p.kind === 'self' || p.pid <= 4 || ANTI_CHEAT.test(p.name)) continue;
+    // Windows-Dienste und Treiber (Sitzung 0) nie anfassen – sie werden höchstens sauber als Dienst angehalten.
+    // Sie einzufrieren kann Windows beim Auftauen zum Absturz bringen.
+    if (p.session === 0) continue;
     if (inList(exceptions, p)) {
       plan.kept.push(p.pid);
       continue;
@@ -174,12 +180,14 @@ function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions 
     const ballast = BALLAST.test(`${p.name} ${p.app}`);
     const dev = DEV.test(p.name);
     const inUse = used(p);
+    // Gerade erst gestartet: noch kein Fenster, aber vielleicht gleich – erst nach der Schonfrist automatisch einschränken
+    const fresh = !!young?.has(p.pid);
     // Launcher: im Fokus ab "Hoch" einfrieren, wenn sie nur im Hintergrund laufen – beim Zocken nie
     const launcherOk = !launcher || (mode === 'focus' && lvl >= 1 && appBg);
 
     // Einfrieren: eigene Liste immer, automatisch je nach Stufe
     let auto = false;
-    if (cfg.freezeBg && launcherOk && !essential) {
+    if (cfg.freezeBg && launcherOk && !essential && (!fresh || ballast)) {
       if (appBg) auto = lvl === 0 ? ballast : lvl === 1 ? ballast || (!dev && !inUse) : ballast || !inUse;
       else auto = lvl >= 2 && mode === 'game'; // Extrem beim Zocken: auch offene Apps (Browser …) pausieren
     }
@@ -187,12 +195,12 @@ function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions 
     if (freeze) plan.freeze.push(p.pid);
 
     // Bremsen / Effizienzmodus. Fokus: deine Apps (mit Fenster) und was zu ihnen gehört bleiben schnell.
-    const quietBg = appBg && !essential && (ballast || (!inUse && !dev));
+    const quietBg = appBg && !essential && !fresh && (ballast || (!inUse && !dev));
     if (!freeze) {
-      const mayLower = mode === 'game' ? !essential || !appBg : appBg && !essential && (ballast || (lvl >= 1 && !dev && !inUse));
+      const mayLower = mode === 'game' ? !essential || !appBg : appBg && !essential && !fresh && (ballast || (lvl >= 1 && !dev && !inUse));
       if (cfg.lowerOthers !== false && mayLower && (anyPrio || p.prio === 'normal')) plan.lower.push(p.pid);
       // Effizienzmodus (Windows): Fokus = Hintergrund; Gaming = Hintergrund, ab "Hoch" auch offene Apps
-      const mayEco = mode === 'game' ? (appBg ? !essential : lvl >= 1) : quietBg;
+      const mayEco = mode === 'game' ? !fresh && (appBg ? !essential : lvl >= 1) : quietBg;
       if (cfg.lowerOthers !== false && mayEco) plan.eco.push(p.pid);
     }
     if (mode === 'game' && cfg.cores && !freeze) plan.cores.push(p.pid);
@@ -296,7 +304,7 @@ class Boost extends EventEmitter {
       };
       const byPid = new Map(procs.map((p) => [p.pid, p]));
       const session = {
-        mode, level: plan.level, app: opts.targetApp || '', startedAt: Date.now(), changed, frozen: [], eco: [], cores: [], auto: !!opts.auto, result, cfg, exceptions: [...(opts.exceptions || [])], byPid, affected: new Map(),
+        mode, level: plan.level, app: opts.targetApp || '', startedAt: Date.now(), changed, frozen: [], eco: [], cores: [], auto: !!opts.auto, result, cfg, exceptions: [...(opts.exceptions || [])], byPid, affected: new Map(), young: new Map(),
         seen: new Set(procs.map((p) => p.pid)), stats: { n: 0, cpu: 0, gpu: 0, gpuN: 0, maxCpuTemp: null, maxGpuTemp: null },
       };
       this.session = session;
@@ -405,20 +413,45 @@ class Boost extends EventEmitter {
     return false;
   }
 
-  /** Neue Prozesse: Teile des Spiels hochstufen, neu gestartete Hintergrund-Programme (z. B. Updater) gleich mitbehandeln */
-  follow(procs) {
+  /**
+   * Neue Prozesse: Teile des Spiels hochstufen, neu gestartete Hintergrund-Programme (z. B. Updater) mitbehandeln.
+   * Frisch gestartete Programme bekommen eine Schonfrist (ihr Fenster erscheint oft erst nach ein paar Sekunden –
+   * vorher sähen sie wie Hintergrund aus). Startest du eine eingefrorene App selbst, wird sie freigegeben.
+   */
+  follow(procs, now = Date.now()) {
     const s = this.session;
     if (!s) return;
     const fresh = procs.filter((p) => !s.seen.has(p.pid));
-    if (!fresh.length) return;
-    fresh.forEach((p) => {
+    for (const p of fresh) {
       s.seen.add(p.pid);
-      s.byPid.set(p.pid, p);
-    });
-    // Eltern-Prozesse kennt der Plan aus der ganzen Liste – geplant wird aber nur für die neuen
-    const freshPids = new Set(fresh.map((p) => p.pid));
-    const full = planBoost(procs, { mode: s.mode, targetApp: s.app, cfg: { ...s.cfg, closeList: [] }, exceptions: s.exceptions, anyPrio: !!this.background });
-    const only = (list) => list.filter((pid) => freshPids.has(pid));
+      s.young.set(p.pid, now);
+    }
+    for (const p of procs) if (s.byPid.has(p.pid) || s.young.has(p.pid)) s.byPid.set(p.pid, p); // Fenster kann inzwischen da sein
+    const alive = new Set(procs.map((p) => p.pid));
+    const matured = [];
+    for (const [pid, t] of s.young) {
+      if (!alive.has(pid)) s.young.delete(pid);
+      else if (now - t >= GRACE_MS) {
+        s.young.delete(pid);
+        matured.push(pid);
+      }
+    }
+    // Selbst gestartet (Fenster, Startmenü/Taskleiste, Terminal, App-Paket am Mac) und die App ist eingefroren → freigeben,
+    // sonst wartet der Start auf den eingefrorenen Teil und hängt
+    const byPid = new Map(procs.map((p) => [p.pid, p]));
+    const release = new Set();
+    for (const p of fresh) {
+      const a = s.affected.get(String(p.app || p.name).toLowerCase());
+      if (!a || !a.acts.has('frozen')) continue;
+      const par = byPid.get(p.ppid);
+      if (p.kind === 'app' || p.win === true || !p.ppid || (par && (/^explorer(\.exe)?$/i.test(par.name) || SHELLS.test(par.name)))) release.add(a.app);
+    }
+    for (const app of release) this.release(app);
+    const consider = new Set([...fresh.map((p) => p.pid), ...matured]);
+    if (!consider.size) return;
+    const releasedApp = (pid) => release.has(byPid.get(pid)?.app);
+    const full = planBoost(procs, { mode: s.mode, targetApp: s.app, cfg: { ...s.cfg, closeList: [] }, exceptions: [...s.exceptions, ...release], anyPrio: !!this.background, young: new Set(s.young.keys()) });
+    const only = (list) => list.filter((pid) => consider.has(pid) && !releasedApp(pid));
     const plan = { raise: only(full.raise), hiqos: only(full.hiqos), lower: only(full.lower), freeze: only(full.freeze), eco: only(full.eco) };
     for (const pid of plan.raise) if (setPriority(pid, 'high', this.setter).ok) s.changed.set(pid, 'normal');
     const tw = this.tweaks;
@@ -521,12 +554,15 @@ class Boost extends EventEmitter {
     const s = this.session;
     if (!s) return null;
     this.session = null;
+    // Reihenfolge: erst auftauen (in kleinen Gruppen, damit nicht alles gleichzeitig loslegt), dann Prioritäten,
+    // Kerne und Energieplan – und die Windows-Dienste ganz zum Schluss, wenn alles andere wieder normal läuft
     if (this.tweaks) {
-      this.tweaks.resumeServices();
-      await this.tweaks.restorePower();
-      await this.tweaks.restoreCores(s.cores);
-      await this.tweaks.unfreeze(s.frozen);
+      for (let i = 0; i < s.frozen.length; i += 8) {
+        await this.tweaks.unfreeze(s.frozen.slice(i, i + 8));
+        if (i + 8 < s.frozen.length) await new Promise((r) => setTimeout(r, 60));
+      }
       if (s.eco.length) await this.tweaks.uneco?.(s.eco);
+      await this.tweaks.restoreCores(s.cores);
     }
     // beendete Prozesse: egal
     for (const [pid, level] of s.changed) {
@@ -534,6 +570,10 @@ class Boost extends EventEmitter {
         this.background?.(pid, false);
         this.tweaks?.noteBackground?.(pid, false);
       } else setPriority(pid, level, this.setter);
+    }
+    if (this.tweaks) {
+      await this.tweaks.restorePower();
+      this.tweaks.resumeServices();
     }
     this.tweaks?.idle?.();
     const summary = {

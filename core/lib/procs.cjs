@@ -102,6 +102,8 @@ function normalize(list, { platform = process.platform, cores = os.cpus().length
         gpu: Number.isFinite(p.gpu) ? p.gpu : null,
         // Windows: sichtbares Fenster? (true/false, null = unbekannt)
         win: typeof p.win === 'boolean' ? p.win : null,
+        // Windows: Sitzung 0 = Dienste/Treiber – werden von Boost/Fokus nie eingefroren oder gebremst
+        session: Number.isInteger(p.session) ? p.session : null,
         path: exePath(p, platform),
         user: String(p.user || ''),
         // Mac/Linux: "nice" ist das, was man selbst verstellen kann (Kernel-Priorität schwankt ständig)

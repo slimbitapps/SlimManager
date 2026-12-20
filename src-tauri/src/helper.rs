@@ -6,7 +6,8 @@
 //!
 //! Befehle über stdin (eine Zeile je Befehl):
 //!   Messen (Antwort ohne Nummer):
-//!     P            → Prozessliste "pid \t name \t cpu-ms \t workingset \t basis-prio \t fenster(0/1) \t eltern-pid \t datei", dann "END"
+//!     P            → Prozessliste "pid \t name \t cpu-ms \t workingset \t basis-prio \t fenster(0/1) \t eltern-pid \t sitzung \t datei",
+//!                    dann "END" (Sitzung 0 = Windows-Dienste/Treiber – werden nie eingefroren)
 //!     G            → "GPU <auslastung> <grafikspeicher-bytes> <pid=%,pid=%…>" (Leistungsindikatoren, ohne WMI)
 //!     I <datei>    → "ICON <png-base64>"
 //!     N            → "NET <empfangen> <gesendet>" (Bytes seit Start, alle echten Netzwerk-Adapter)
@@ -53,6 +54,7 @@ use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::Performance::{PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_FMT_LARGE, PDH_MORE_DATA};
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::ProcessStatus::{K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Services::{
     CloseServiceHandle, ControlService, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW, QueryServiceConfigW, QueryServiceStatusEx, StartServiceW, ENUM_SERVICE_STATUS_PROCESSW, QUERY_SERVICE_CONFIGW, SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT,
@@ -247,7 +249,12 @@ impl Sampler {
                     name.truncate(name.len() - 4);
                 }
                 let (cpu, ws, file) = self.query(pid);
-                let _ = writeln!(out, "{pid}\t{name}\t{cpu}\t{ws}\t{}\t{}\t{}\t{file}", e.pcPriClassBase, wins.contains(&pid) as u8, e.th32ParentProcessID);
+                // Sitzung: 0 = Dienste/Treiber (unbekannt → ebenfalls 0, also geschützt)
+                let mut session = 0u32;
+                if pid > 4 {
+                    ProcessIdToSessionId(pid, &mut session);
+                }
+                let _ = writeln!(out, "{pid}\t{name}\t{cpu}\t{ws}\t{}\t{}\t{}\t{session}\t{file}", e.pcPriClassBase, wins.contains(&pid) as u8, e.th32ParentProcessID);
                 more = Process32NextW(snap, &mut e) != 0;
             }
             CloseHandle(snap);

@@ -677,7 +677,8 @@ test('Dienste je Stufe: Spiele-Dienste beim Zocken, Treiber und Ausnahmen bleibe
   const running = [
     { name: 'wuauserv', display: 'Windows Update', path: 'C:\\WINDOWS\\system32\\svchost.exe -k netsvcs' },
     { name: 'Spooler', display: 'Druckwarteschlange', path: 'C:\\WINDOWS\\System32\\spoolsv.exe' },
-    { name: 'CDPUserSvc_4f1a2', display: 'Plattformdienst', path: 'C:\\WINDOWS\\system32\\svchost.exe' },
+    { name: 'PrintWorkflowUserSvc_4f1a2', display: 'Druck-Workflow', path: 'C:\\WINDOWS\\system32\\svchost.exe' },
+    { name: 'iphlpsvc', display: 'IP-Hilfsdienst', path: 'C:\\WINDOWS\\system32\\svchost.exe' },
     { name: 'XblAuthManager', display: 'Xbox Live', path: 'C:\\WINDOWS\\system32\\svchost.exe' },
     { name: 'AdobeUpdateService', display: 'Adobe Update', path: '"C:\\Program Files (x86)\\Common Files\\Adobe\\Updater\\AdobeUpdateService.exe"' },
     { name: 'RtkAudioUniversalService', display: 'Realtek Audio Universal Service', path: '"C:\\Windows\\System32\\RtkAudUService64.exe"' },
@@ -690,8 +691,8 @@ test('Dienste je Stufe: Spiele-Dienste beim Zocken, Treiber und Ausnahmen bleibe
   const high = planServices(running, { mode: 'game', level: 'high' });
   assert.deepEqual(high, ['wuauserv', 'AdobeUpdateService']);
   const focusX = planServices(running, { mode: 'focus', level: 'extreme', exceptions: ['Logitech G HUB'] });
-  for (const n of ['wuauserv', 'Spooler', 'CDPUserSvc_4f1a2', 'XblAuthManager', 'AdobeUpdateService', 'SomeVendorSvc', 'Steam Client Service']) assert.ok(focusX.includes(n), n);
-  for (const n of ['RtkAudioUniversalService', 'LGHUBUpdaterService', 'NordVPN Service', 'Dnscache']) assert.ok(!focusX.includes(n), n + ' bleibt');
+  for (const n of ['wuauserv', 'Spooler', 'PrintWorkflowUserSvc_4f1a2', 'XblAuthManager', 'AdobeUpdateService', 'SomeVendorSvc', 'Steam Client Service']) assert.ok(focusX.includes(n), n);
+  for (const n of ['RtkAudioUniversalService', 'LGHUBUpdaterService', 'NordVPN Service', 'Dnscache', 'iphlpsvc']) assert.ok(!focusX.includes(n), n + ' bleibt');
   const gameX = planServices(running, { mode: 'game', level: 'extreme' });
   assert.ok(!gameX.includes('Steam Client Service') && !gameX.includes('XblAuthManager'), 'Spiele-Dienste bleiben beim Zocken');
 });
@@ -815,4 +816,57 @@ test('Boost Extrem beim Zocken: Spiel-Extras nur mit Admin-Rechten vollständig'
   const st2 = await b.start([P(1, 'Game', 'game')], { targetApp: 'Game', cfg: { ...GAME_CFG, power: true, level: 'extreme' } });
   assert.deepEqual(st2.extras, ['capture']);
   await b.stop();
+});
+
+test('Extrem: Windows-Dienste und Treiber (Sitzung 0) werden nie eingefroren', () => {
+  const list = [W(1, 'explorer', 'system', { session: 1 }), W(2, 'VendorService', 'background', { win: false, session: 0 }), W(3, 'TrayTool', 'background', { ppid: 201, win: false, session: 1 }), W(4, 'Widgets', 'system', { name: 'Widgets.exe', session: 1 }), W(5, 'TiWorker', 'system', { name: 'TiWorker.exe', session: 0 })];
+  const plan = planBoost(list, { mode: 'focus', cfg: FOCUS('extreme') });
+  assert.deepEqual(plan.freeze.sort(), [203, 204]);
+  assert.ok(!plan.eco.includes(202) && !plan.lower.includes(202));
+});
+
+test('Neu gestartete Programme: Schonfrist, danach nur ohne Fenster einschränken', async () => {
+  const tw = fakeTweaks();
+  const b = new Boost({ setter: () => {}, killer: () => {}, background: null, tweaks: tw });
+  const base = [W(1, 'explorer', 'system', { session: 1 })];
+  await b.start(base, { mode: 'focus', cfg: FOCUS('extreme') });
+  const t0 = Date.now();
+  // Firefox startet: noch ohne Fenster – darf nicht eingefroren werden
+  const ff = W(50, 'Firefox', 'background', { name: 'firefox.exe', ppid: 201, win: false, session: 1 });
+  const tool = W(51, 'TrayTool', 'background', { ppid: 201, win: false, session: 1 });
+  b.follow([...base, ff, tool], t0);
+  await b.busy;
+  assert.ok(!tw.log.some((x) => x[0] === 'freeze' && x.length > 1), 'in der Schonfrist nichts einfrieren');
+  // Nach 30 s: Firefox hat ein Fenster → bleibt; das Tray-Programm ist weiter unsichtbar → wird eingefroren
+  b.follow([...base, { ...ff, win: true, kind: 'app' }, tool], t0 + 31_000);
+  await b.busy;
+  const frozen = tw.log.filter((x) => x[0] === 'freeze').flatMap((x) => x.slice(1));
+  assert.deepEqual(frozen, [251]);
+  await b.stop();
+});
+
+test('Eine eingefrorene App selbst starten gibt sie frei (statt dass der Start hängt)', async () => {
+  const tw = fakeTweaks();
+  const b = new Boost({ setter: () => {}, killer: () => {}, background: null, tweaks: tw });
+  const bgFirefox = W(60, 'Firefox', 'background', { name: 'firefox.exe', ppid: 201, win: false, session: 1 });
+  const base = [W(1, 'explorer', 'system', { name: 'explorer.exe', session: 1 }), bgFirefox];
+  const st = await b.start(base, { mode: 'focus', cfg: FOCUS('extreme') });
+  assert.ok(st.list.some((a) => a.app === 'Firefox' && a.acts.includes('frozen')), 'unsichtbarer Firefox eingefroren');
+  b.follow([...base, W(61, 'Firefox', 'background', { name: 'firefox.exe', ppid: 201, win: false, session: 1 })]);
+  await b.busy;
+  assert.ok(tw.log.some((x) => x[0] === 'unfreeze' && x.includes(260)), 'aufgetaut');
+  assert.ok(!b.state().list.some((a) => a.app === 'Firefox'));
+  assert.ok(!tw.log.some((x) => x[0] === 'freeze' && x.includes(261)));
+  await b.stop();
+});
+
+test('Beenden: erst auftauen, Dienste zuletzt', async () => {
+  const tw = fakeTweaks();
+  const b = new Boost({ setter: () => {}, killer: () => {}, background: null, tweaks: tw });
+  await b.start(LEVEL_LIST, { mode: 'focus', cfg: { ...FOCUS('high'), quiet: true } });
+  await new Promise((r) => setTimeout(r, 10));
+  tw.log.length = 0;
+  await b.stop();
+  const ops = tw.log.map((x) => x[0]);
+  assert.ok(ops.indexOf('unfreeze') < ops.indexOf('unpower') && ops.indexOf('unpower') < ops.indexOf('unservices'), ops.join(','));
 });

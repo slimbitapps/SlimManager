@@ -116,6 +116,7 @@ async function coreChecks() {
     // Nativer Helfer: Fenster- und Eltern-Infos sind da, es läuft keine PowerShell mehr mit
     assert.ok(procs.flat.some((p) => p.win === false) && procs.flat.every((p) => p.win !== null), 'Fenster-Info vom nativen Helfer');
     assert.ok(procs.flat.some((p) => p.ppid > 0), 'Eltern-Prozesse vom nativen Helfer');
+    assert.ok(procs.flat.some((p) => p.session === 0) && procs.flat.some((p) => p.session > 0), 'Sitzungen (Dienste = 0) vom nativen Helfer');
     const caps = await ui.call('boost:caps');
     assert.equal(caps.eco, true, 'Effizienzmodus verfügbar');
     assert.equal(typeof caps.admin, 'boolean', 'Admin-Rechte erkennbar');
