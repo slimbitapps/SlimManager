@@ -21,6 +21,9 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
+#[cfg(windows)]
+pub mod helper;
+
 /// Gemeinsamer Zustand: Verbindung zum Kern und ein paar Einstellungen, die die Hülle braucht
 #[derive(Default)]
 struct Core {
@@ -72,6 +75,52 @@ async fn save_text(app: AppHandle, name: String, contents: String) -> bool {
 #[tauri::command]
 fn relaunch(app: AppHandle) {
     app.restart();
+}
+
+/// Mit Administrator-Rechten neu starten (für Boost/Fokus "Extrem" unter Windows).
+/// Die neue Instanz wartet, bis diese hier alles zurückgesetzt hat und beendet ist.
+#[tauri::command]
+fn relaunch_admin(app: AppHandle) -> bool {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+        if helper::run_elevated(&exe, &format!("--after {}", std::process::id())) {
+            quit_all(&app);
+            return true;
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// Warten, bis ein Prozess beendet ist (höchstens 15 Sekunden)
+pub fn wait_for_exit(pid: u32) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(15) && process_alive(pid) {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    unsafe {
+        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+        CloseHandle(h);
+        alive
+    }
+}
+#[cfg(not(windows))]
+fn process_alive(pid: u32) -> bool {
+    std::path::Path::new(&format!("/proc/{pid}")).exists() || Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 /// Eine Nachricht an den Kern schicken
@@ -258,9 +307,12 @@ fn spawn_core(app: &AppHandle) {
         (exe.join(name).to_string_lossy().to_string(), vec![], res)
     };
     let mut cmd = Command::new(program);
+    // Sparsamer Kern: kleiner JavaScript-Speicher (der Kern hält nur wenige Messwerte) → deutlich weniger RAM
+    let node_opts = format!("{} --max-old-space-size=96 --max-semi-space-size=1", std::env::var("NODE_OPTIONS").unwrap_or_default());
     cmd.args(args)
         .env("SM_USERDATA", &data)
         .env("SM_DIST", &dist)
+        .env("NODE_OPTIONS", node_opts.trim())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -268,6 +320,10 @@ fn spawn_core(app: &AppHandle) {
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // kein Konsolenfenster
+        // Der Kern nutzt diese Programmdatei als nativen Helfer (statt PowerShell) – siehe helper.rs
+        if let Ok(exe) = std::env::current_exe() {
+            cmd.env("SM_HELPER", exe);
+        }
     }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -353,7 +409,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(shared)
-        .invoke_handler(tauri::generate_handler![core_info, save_text, relaunch])
+        .invoke_handler(tauri::generate_handler![core_info, save_text, relaunch, relaunch_admin])
         .setup(|app| {
             let handle = app.handle().clone();
             if let Err(e) = build_tray(&handle) {

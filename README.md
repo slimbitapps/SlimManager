@@ -12,7 +12,7 @@ Free · no ads · no account · no cloud · scan a QR code and your phone become
 - **On your phone or tablet** – scan the QR code (or type the address + 6-digit PIN). No app install. Your phone gets its own layout; a tablet makes a perfect second screen.
 - **Control from your phone** – end tasks, change priority, start Game Boost, toggle the overlay.
 - **Game Boost** – one click (or Ctrl+Shift+B, or automatically when a game starts): game gets priority, background ballast is frozen, CPU cores are kept free for the game, power plan "High performance", RAM freed, optional pause of Windows Update. A "never touch" list keeps headset software, Discord, music & OBS running. Everything is reset afterwards – even after a crash – with an honest before/after measurement.
-- **Focus mode for work** – freeze background clutter, turbo off (cooler, quieter fans), pause Windows Update, close distracting apps.
+- **Focus mode for work** – your open apps keep running, everything in the background is frozen or put into efficiency mode, turbo off (cooler, quieter fans). Three levels: **Standard**, **High**, **Extreme** (everything the system doesn't need – with a hint if admin rights are missing). See exactly which programs were restricted and release any of them with one click.
 - **Zero load while gaming** – SlimManager draws without the graphics card; smooth, animated values only while you look at it, power-saving automatically as soon as a game runs.
 - **Clean up** – close background programs you don't need in one go. System processes are protected.
 - **Tap any tile** for a detail view: big graph, min/average/peak and which apps use the most (CPU, RAM, GPU per app on Windows).
@@ -48,7 +48,7 @@ Beim ersten Start: **Sprache**, **hell/dunkel**, **Skin**, **Bedienung** (Einfac
 |---|---|
 | **Dashboard** | Live-Werte. „Anpassen“: Widgets hinzufügen, ziehen, Größe/Farbe/Darstellung wählen. „Aussehen“: Skin, Hintergrund, eigenes Bild |
 | **Prozesse** | Apps statt hunderter Prozesse, sortieren, suchen, beenden, Priorität ändern, „Aufräumen“ |
-| **Boost** | 🎮 Gaming: Spiel wählen → Boost (auch automatisch, Strg+Shift+B). 💼 Fokus: zum Arbeiten – leise, ohne Updates. Listen „Nie anfassen“, „Einfrieren“, „Schließen“ |
+| **Boost** | 🎮 Gaming: Spiel wählen → Boost (auch automatisch, Strg+Shift+B). 💼 Fokus: zum Arbeiten – leise, deine Apps laufen normal. Je drei Stufen (Standard/Hoch/Extrem), Liste „Eingeschränkt“ mit „Freigeben“. Listen „Nie anfassen“, „Einfrieren“, „Schließen“ |
 | **Handy & Tablet** | QR-Code scannen oder Adresse + PIN eintippen. Eigenes Handy-Layout, Rechte (nur ansehen / steuern) |
 
 ## Ehrlich gesagt

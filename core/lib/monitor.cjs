@@ -76,9 +76,11 @@ class Monitor extends EventEmitter {
   async start() {
     if (this.running) return;
     this.running = true;
-    if (this.platform === 'win32') {
+    // Ohne nativen Helfer: eine dauerhafte PowerShell statt einer pro Messung (mit Helfer braucht es gar keine)
+    if (this.platform === 'win32' && !this.ws?.native) {
       try {
-        this.si.powerShellStart?.(); // eine dauerhafte PowerShell statt einer pro Messung
+        this.si.powerShellStart?.();
+        this.psStarted = true;
       } catch {
         /* egal */
       }
@@ -93,14 +95,14 @@ class Monitor extends EventEmitter {
     this.startGpu();
   }
 
-  /** Nächste Messung planen: 1 s, wenn jemand zuschaut, sonst 5 s */
+  /** Nächste Messung planen: im gewählten Takt, wenn jemand zuschaut – sonst nur alle 10 s (fast keine Grundlast) */
   loop() {
     clearTimeout(this.loopTimer);
     if (!this.running) return;
     this.loopTimer = setTimeout(async () => {
       await this.tick();
       this.loop();
-    }, this.live ? this.interval : 5000);
+    }, this.live ? this.interval : 10_000);
   }
 
   /**
@@ -122,7 +124,7 @@ class Monitor extends EventEmitter {
     this.timers = [];
     clearTimeout(this.loopTimer);
     this.ws?.stop();
-    if (this.platform === 'win32') {
+    if (this.psStarted) {
       try {
         this.si.powerShellRelease?.();
       } catch {
@@ -273,11 +275,17 @@ class Monitor extends EventEmitter {
     // Windows/Mac: Laufwerke/Akku starten Programme bzw. kosten WMI → nur jede Minute. Temperatur: fehlt sie 3×, nur noch alle 10 Minuten probieren
     const due = (k, ms) => (!win && !this.mac) || now - this.slowAt[k] >= ms;
     const wantTemp = this.slowAt.tempMiss < 3 || now - this.slowAt.temp >= 600_000;
+    // Ohne Zuschauer reichen die langsamen Werte jede Minute
+    if (!this.live && now - (this.slowAt.any || 0) < 60_000) return;
+    this.slowAt.any = now;
+    // Windows mit nativem Helfer: Laufwerke, Akku, Speicher ohne PowerShell; Temperatur (braucht dort WMI) nur selten
+    const nat = win && this.ws?.native;
+    const wantTempNow = wantTemp && (!nat || this.slowAt.tempMiss < 1 || now - this.slowAt.temp >= 1_800_000);
     const [fs, bat, temp, mem] = await Promise.all([
-      due('fs', 60_000) ? safe(() => this.si.fsSize()) : Promise.resolve(undefined),
-      due('bat', 60_000) ? safe(() => this.si.battery()) : Promise.resolve(undefined),
-      wantTemp ? safe(() => this.si.cpuTemperature()) : Promise.resolve(undefined),
-      win ? safe(() => this.si.mem()) : Promise.resolve(null),
+      due('fs', 60_000) ? safe(() => (nat ? this.ws.disks() : this.si.fsSize())) : Promise.resolve(undefined),
+      due('bat', 60_000) ? safe(() => (nat ? this.ws.battery() : this.si.battery())) : Promise.resolve(undefined),
+      wantTempNow ? safe(() => this.si.cpuTemperature()) : Promise.resolve(undefined),
+      win ? safe(() => (nat ? this.ws.mem() : this.si.mem())) : Promise.resolve(null),
     ]);
     if (fs !== undefined) this.slowAt.fs = now;
     if (bat !== undefined) this.slowAt.bat = now;

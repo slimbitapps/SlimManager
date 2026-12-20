@@ -3,10 +3,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { cleanLayout, cleanLook, cleanOverlay } = require('./layout.cjs');
-const { DEFAULT_EXCEPTIONS } = require('./boost.cjs');
+const { DEFAULT_EXCEPTIONS, LEVELS } = require('./boost.cjs');
 
 const DEFAULTS = {
-  version: 2,
+  version: 3,
   onboarded: false,
   prefs: { lang: '', theme: 'system', mode: 'simple' },
   // Aussehen des Dashboards (Skin, Hintergrund, Farben …)
@@ -22,8 +22,10 @@ const DEFAULTS = {
     hotkey: true,
     games: [],
     exceptions: DEFAULT_EXCEPTIONS,
-    game: { raiseGame: true, lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], cores: true, power: true, trimRam: true, services: false },
-    focus: { lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], quiet: true, services: false },
+    // level: wie stark eingeschränkt wird – 'standard' | 'high' | 'extreme' (siehe boost.cjs)
+    game: { level: 'standard', raiseGame: true, lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], cores: true, power: true, trimRam: true, services: false },
+    // quiet = Turbo aus: leiser, aber langsamer – deshalb nur auf Wunsch (Fokus soll volle Leistung behalten)
+    focus: { level: 'standard', lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], quiet: false, services: false },
   },
   overlay: { enabled: false, corner: 'tr', metrics: ['cpu', 'gpu', 'ram', 'netDown'], opacity: 0.85, scale: 1, hotkey: true },
   // hogs: Warnung, wenn eine App lange viel CPU frisst
@@ -70,7 +72,8 @@ function sanitize(d) {
   b.exceptions = names(b.exceptions);
   for (const m of ['game', 'focus']) {
     for (const k of ['freezeList', 'closeList']) b[m][k] = names(b[m][k]);
-    for (const [k, v] of Object.entries(b[m])) if (!Array.isArray(v)) b[m][k] = !!v;
+    for (const [k, v] of Object.entries(b[m])) if (k !== 'level' && !Array.isArray(v)) b[m][k] = !!v;
+    b[m].level = LEVELS.includes(b[m].level) ? b[m].level : 'standard';
   }
   for (const k of ['cpuTemp', 'gpuTemp', 'ram']) {
     const n = Number(d.alerts[k]);
@@ -89,6 +92,8 @@ function migrate(raw) {
   if (!raw || typeof raw !== 'object') return raw;
   // Version 2: Zähl-Animation kostet am Mac ~10 % CPU → standardmäßig aus (wer will, schaltet sie wieder ein)
   if ((raw.version || 1) < 2 && raw.look) raw.look.anim = false;
+  // Version 3: Fokus drosselt die Leistung nicht mehr von selbst (leise wird es durch den ruhigen Hintergrund)
+  if ((raw.version || 1) < 3 && raw.boost?.focus) raw.boost.focus.quiet = false;
   raw.version = DEFAULTS.version;
   return raw;
 }

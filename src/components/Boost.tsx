@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { t, getLang, getLocale, type TKey } from '../i18n';
 import { useStore, updateSettings, toast, errorText } from '../store';
 import { bytes, duration } from '../shared/format';
-import type { BoostMode, Settings } from '../types';
+import type { BoostAct, BoostLevel, BoostMode, Settings } from '../types';
 import { Group, Row, Switch } from './ui';
 import { AppIcon } from './Processes';
 import { IconBolt, IconInfo, IconKeyboard, IconClose, IconPlus, IconShield } from '../icons';
@@ -15,7 +15,7 @@ export function BoostView() {
   const b = useStore((s) => s.settings.boost);
   const procs = useStore((s) => s.procs);
   const stats = useStore((s) => s.stats);
-  const [caps, setCaps] = useState<Caps>({ freeze: true, cores: false, trim: false, power: false, services: false });
+  const [caps, setCaps] = useState<Caps>({ freeze: true, cores: false, trim: false, power: false, services: false, eco: false, levels: true, admin: null });
   const [pick, setPick] = useState('');
   const [starting, setStarting] = useState(false);
   const [, tick] = useState(0);
@@ -39,6 +39,8 @@ export function BoostView() {
   const setMode = (m: BoostMode) => updateSettings({ boost: { mode: m } });
   const setCfg = (p: Partial<Settings['boost']['game']> | Partial<Settings['boost']['focus']>) => updateSettings({ boost: { [mode]: p } });
   const cfg = b[mode] as Settings['boost']['game'] & Settings['boost']['focus'];
+  const level: BoostLevel = (boost.active ? boost.level : cfg.level) || 'standard';
+  const isWin = caps.services;
 
   const start = async () => {
     setStarting(true);
@@ -65,6 +67,32 @@ export function BoostView() {
             </button>
           ))}
         </div>
+
+        {/* Stufe: wie stark eingeschränkt wird */}
+        <div className="level-cards" role="radiogroup" aria-label={t('level.title')}>
+          {(['standard', 'high', 'extreme'] as BoostLevel[]).map((l) => (
+            <button
+              key={l}
+              role="radio"
+              aria-checked={level === l}
+              className={`level-card l-${l} m-${mode} ${level === l ? 'on' : ''}`}
+              disabled={boost.active}
+              onClick={() => setCfg({ level: l })}
+              data-testid={`level-${l}`}
+            >
+              <span className="level-bars" aria-hidden>
+                <i />
+                <i className={l !== 'standard' ? 'f' : ''} />
+                <i className={l === 'extreme' ? 'f' : ''} />
+              </span>
+              <span className="grow">
+                <b>{t(`level.${l}` as TKey)}</b>
+                <small>{t(`level.${l}.${mode}` as TKey)}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+        {isWin && level === 'extreme' && caps.admin === false && !boost.active && <AdminNote text={t('level.adminHint')} />}
 
         <section className={`boost-hero m-${mode} ${boost.active ? 'on' : ''}`}>
           <div className="bolt">{mode === 'focus' ? <span className="bolt-emoji">💼</span> : <IconBolt size={44} />}</div>
@@ -110,6 +138,7 @@ export function BoostView() {
         </section>
 
         {boost.active && <EffectPanel />}
+        {boost.active && <AffectedPanel />}
 
         <div className="boost-cols">
           <div>
@@ -150,11 +179,16 @@ export function BoostView() {
                   <Switch on={cfg.quiet} onChange={(quiet) => setCfg({ quiet })} />
                 </Row>
               )}
-              {caps.services && (
-                <Row label={t('boost.services')} desc={t('boost.services.desc')}>
-                  <Switch on={cfg.services} onChange={(services) => setCfg({ services })} />
-                </Row>
-              )}
+              {caps.services &&
+                (level === 'standard' ? (
+                  <Row label={t('boost.services')} desc={t('boost.services.desc')}>
+                    <Switch on={cfg.services} onChange={(services) => setCfg({ services })} />
+                  </Row>
+                ) : (
+                  <Row label={t('boost.services')} desc={t(level === 'extreme' ? 'level.services.extreme' : 'level.services.high')}>
+                    <span className="pill">{t('level.included')}</span>
+                  </Row>
+                ))}
               <Row
                 label={
                   <>
@@ -240,11 +274,14 @@ function EffectPanel() {
   const items: [string, ReactNode, boolean][] = [
     ['⚡', t('fx.raised', { n: b.raised ?? 0 }), (b.raised ?? 0) > 0],
     ['❄️', t('fx.frozen', { n: b.frozen ?? 0 }), (b.frozen ?? 0) > 0],
+    ['🍃', t('fx.eco', { n: b.eco ?? 0 }), (b.eco ?? 0) > 0],
     ['🐢', t('fx.lowered', { n: b.lowered ?? 0 }), (b.lowered ?? 0) > 0],
     ['✖️', t('fx.closed', { n: b.closed ?? 0 }), (b.closed ?? 0) > 0],
     ['🧠', t('fx.cores', { n: b.cores ?? 0 }), (b.cores ?? 0) > 0],
     ['🧹', t('fx.trimmed', { n: b.trimmed ?? 0 }), (b.trimmed ?? 0) > 0],
-    ['🔋', b.power === 'quiet' ? t('fx.quiet') : t('fx.power'), !!b.power],
+    ['🔋', b.power === 'quiet' ? t('fx.quiet') : b.power === 'max' ? t('fx.powerMax') : t('fx.power'), !!b.power],
+    ['🎥', t('fx.capture'), !!b.extras?.includes('capture')],
+    ['🧽', t('fx.standby'), !!b.extras?.includes('standby')],
     ['🛡️', t('fx.kept', { n: b.kept ?? 0 }), (b.kept ?? 0) > 0],
     [
       '⏸️',
@@ -265,6 +302,7 @@ function EffectPanel() {
             </span>
           ))}
       </div>
+      {!!b.denied && b.admin === false && <AdminNote text={t('level.denied', { n: b.denied })} />}
       {b.raiseError === 'admin' && (
         <p className="note warn small">
           <IconInfo size={14} /> {window.api.platform === 'darwin' ? t('boost.macAdmin') : t('boost.winAdmin')}
@@ -299,6 +337,96 @@ function EffectPanel() {
         <p className="faint small" style={{ margin: '8px 0 0' }}>
           {t('fx.measuring')}
         </p>
+      )}
+    </section>
+  );
+}
+
+/** Hinweis: Für diese Stufe fehlen Admin-Rechte – mit Knopf zum Neustart als Administrator (Windows) */
+function AdminNote({ text }: { text: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="note warn small admin-note" data-testid="admin-note">
+      <IconShield size={14} />
+      <span className="grow">{text}</span>
+      <button
+        className="btn sm"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          const ok = await window.api.relaunchAdmin();
+          if (!ok) {
+            setBusy(false);
+            toast(t('level.adminCancelled'), 'error');
+          }
+        }}
+      >
+        {t('level.restartAdmin')}
+      </button>
+    </div>
+  );
+}
+
+const ACT_ICON: Record<BoostAct, string> = { closed: '✖️', frozen: '❄️', eco: '🍃', lowered: '🐢', cores: '🧠', trimmed: '🧹' };
+
+/** Was gerade eingeschränkt ist – jede App lässt sich einzeln freigeben */
+function AffectedPanel() {
+  const b = useStore((s) => s.boost);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState('');
+  const list = b.list || [];
+  const services = b.serviceNames || [];
+  if (!list.length && !services.length) return null;
+  const shown = open ? list : list.slice(0, 8);
+  return (
+    <section className="affected" data-testid="affected">
+      <div className="affected-head">
+        <b>{t('aff.title', { n: list.length })}</b>
+        <span className="faint small">{t('aff.hint')}</span>
+      </div>
+      <div className="affected-list">
+        {shown.map((a) => (
+          <div key={a.app} className="aff-row" data-testid="aff-row">
+            <AppIcon path={a.path} kind={a.kind as never} />
+            <span className="grow aff-name">
+              {a.app}
+              {a.n > 1 && <small className="faint"> · {t('aff.procs', { n: a.n })}</small>}
+            </span>
+            <span className="aff-acts">
+              {a.acts.map((x) => (
+                <span key={x} className={`aff-act a-${x}`} title={t(`aff.act.${x}` as TKey)}>
+                  {ACT_ICON[x]} {t(`aff.act.${x}` as TKey)}
+                </span>
+              ))}
+            </span>
+            {!(a.acts.length === 1 && a.acts[0] === 'closed') && (
+              <button
+                className="btn sm ghost"
+                disabled={busy === a.app}
+                onClick={async () => {
+                  setBusy(a.app);
+                  const ok = await window.api.releaseBoost(a.app);
+                  setBusy('');
+                  if (ok) toast(t('aff.released', { name: a.app }));
+                }}
+                data-testid="aff-release"
+              >
+                {t('aff.release')}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {list.length > 8 && (
+        <button className="btn sm ghost" onClick={() => setOpen(!open)} style={{ marginTop: 6 }}>
+          {open ? t('aff.less') : t('aff.more', { n: list.length - 8 })}
+        </button>
+      )}
+      {services.length > 0 && (
+        <details className="aff-services">
+          <summary>{t('aff.services', { n: services.length })}</summary>
+          <p className="small faint">{services.join(' · ')}</p>
+        </details>
       )}
     </section>
   );

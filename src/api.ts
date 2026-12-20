@@ -163,6 +163,8 @@ export async function createApi(role: 'main' | 'overlay' = 'main'): Promise<Api>
     startBoost: c('boost:start') as Api['startBoost'],
     boostCaps: c('boost:caps') as Api['boostCaps'],
     stopBoost: c('boost:stop') as Api['stopBoost'],
+    releaseBoost: c('boost:release') as Api['releaseBoost'],
+    relaunchAdmin: async () => (isTauri() ? tauriInvoke<boolean>('relaunch_admin') : false),
     getGame: c('game:get') as Api['getGame'],
     setOverlay: c('overlay:set') as Api['setOverlay'],
     overlayConfig: c('overlay:config') as Api['overlayConfig'],

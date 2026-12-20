@@ -54,6 +54,12 @@ jobs:
           Copy-Item -Recurse dist portable/SlimManager/web
           Compress-Archive -Path portable/SlimManager -DestinationPath out/SlimManager-Windows-portable.zip
           node test/smoke.cjs portable/SlimManager/slimmanager-core.exe
+          if ($LASTEXITCODE) { exit 1 }
+          # Noch einmal mit dem nativen Helfer (SlimManager.exe --slim-helper) statt PowerShell – so läuft es in der App
+          $env:SM_HELPER = (Resolve-Path portable/SlimManager/SlimManager.exe).Path
+          node test/smoke.cjs portable/SlimManager/slimmanager-core.exe
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item Env:SM_HELPER
           Get-ChildItem out | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:

@@ -71,6 +71,9 @@ function classify(p, { platform = process.platform, selfPids = [], games = [] } 
     if (p.user === 'root' || /^\/(usr\/lib|usr\/libexec|sbin|lib)\//.test(full)) return 'system';
   }
   if (GAME_DIRS.test(full + (platform === 'win32' ? '\\' : '/')) && !NOT_GAMES.test(name) && !BACKGROUND.test(name)) return 'game';
+  // Windows mit nativem Helfer: wir wissen, ob der Prozess ein sichtbares Fenster hat (wie "Apps" im Task-Manager)
+  if (platform === 'win32' && p.win === true) return 'app';
+  if (platform === 'win32' && p.win === false) return 'background';
   if (BACKGROUND.test(name)) return 'background';
   if (platform === 'darwin') return /\.app\/Contents\/MacOS(\/|$)/.test(full) && !/\.app\/Contents\/(Frameworks|Library|Helpers|XPCServices)/.test(full) ? 'app' : 'background';
   return 'app';
@@ -97,6 +100,8 @@ function normalize(list, { platform = process.platform, cores = os.cpus().length
         mem: (Number(p.memRss) || 0) * 1024,
         // GPU in % (nur Windows: Leistungsindikatoren bzw. nvidia-smi) – sonst null
         gpu: Number.isFinite(p.gpu) ? p.gpu : null,
+        // Windows: sichtbares Fenster? (true/false, null = unbekannt)
+        win: typeof p.win === 'boolean' ? p.win : null,
         path: exePath(p, platform),
         user: String(p.user || ''),
         // Mac/Linux: "nice" ist das, was man selbst verstellen kann (Kernel-Priorität schwankt ständig)

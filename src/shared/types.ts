@@ -80,6 +80,17 @@ export interface Proc {
 }
 
 export type BoostMode = 'game' | 'focus';
+/** Wie stark Boost/Fokus einschränkt */
+export type BoostLevel = 'standard' | 'high' | 'extreme';
+/** Maßnahme an einer App während des Boosts */
+export type BoostAct = 'closed' | 'frozen' | 'eco' | 'lowered' | 'cores' | 'trimmed';
+export interface BoostAffected {
+  app: string;
+  path: string;
+  kind: string;
+  acts: BoostAct[];
+  n: number;
+}
 
 export interface BoostEffect {
   cpuBefore: number;
@@ -90,6 +101,17 @@ export interface BoostEffect {
 export interface BoostState {
   active: boolean;
   mode?: BoostMode;
+  level?: BoostLevel;
+  eco?: number;
+  /** Anzeigenamen der angehaltenen Dienste */
+  serviceNames?: string[];
+  /** Apps, die sich nicht einschränken ließen (meist fehlende Admin-Rechte) */
+  denied?: number;
+  deniedApps?: string[];
+  /** Läuft SlimManager mit Admin-Rechten? (Windows; null = unbekannt) */
+  admin?: boolean | null;
+  /** Alles, was eingeschränkt wurde (für die Liste) */
+  list?: BoostAffected[];
   app?: string;
   startedAt?: number;
   auto?: boolean;
@@ -100,7 +122,10 @@ export interface BoostState {
   cores?: number;
   trimmed?: number;
   kept?: number;
-  power?: 'high' | 'quiet' | null;
+  /** high = Höchstleistung, max = zusätzlich Kerne wach + voller Takt, quiet = Turbo aus */
+  power?: 'high' | 'max' | 'quiet' | null;
+  /** Spiel-Extras: capture = Hintergrund-Aufnahme aus, standby = Speicher-Cache geleert */
+  extras?: string[];
   /** Dienste: Anzahl angehalten, 'asking' (wartet auf Admin), 'admin-denied' … */
   services?: number | string | null;
   raiseError?: string | null;

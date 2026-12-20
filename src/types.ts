@@ -1,4 +1,4 @@
-import type { BoostState, History, Look, MetricId, Proc, ProcGroup, Stats, SysInfo, Widget, Level, BoostMode } from './shared/types';
+import type { BoostState, History, Look, MetricId, Proc, ProcGroup, Stats, SysInfo, Widget, Level, BoostMode, BoostLevel } from './shared/types';
 export type * from './shared/types';
 
 export type Lang = 'de' | 'en';
@@ -39,8 +39,8 @@ export interface Settings {
     hotkey: boolean;
     games: string[];
     exceptions: string[];
-    game: { raiseGame: boolean; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; cores: boolean; power: boolean; trimRam: boolean; services: boolean };
-    focus: { lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; quiet: boolean; services: boolean };
+    game: { level: BoostLevel; raiseGame: boolean; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; cores: boolean; power: boolean; trimRam: boolean; services: boolean };
+    focus: { level: BoostLevel; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; quiet: boolean; services: boolean };
   };
   overlay: OverlayCfg;
   alerts: { enabled: boolean; cpuTemp: number; gpuTemp: number; ram: number; hogs: boolean };
@@ -86,6 +86,18 @@ export interface Result {
   error?: string;
 }
 
+export interface BoostCaps {
+  freeze: boolean;
+  cores: boolean;
+  trim: boolean;
+  power: boolean;
+  services: boolean;
+  /** Effizienzmodus (Windows mit nativem Helfer) */
+  eco?: boolean;
+  levels?: boolean;
+  admin?: boolean | null;
+}
+
 export interface Api {
   getSettings(): Promise<Settings>;
   setSettings(p: Partial<Settings> | Record<string, unknown>): Promise<Settings>;
@@ -101,8 +113,12 @@ export interface Api {
   icon(path: string): Promise<string | null>;
   getBoost(): Promise<BoostState>;
   startBoost(app: string, mode?: BoostMode): Promise<Result>;
-  boostCaps(): Promise<{ freeze: boolean; cores: boolean; trim: boolean; power: boolean; services: boolean }>;
+  boostCaps(): Promise<BoostCaps>;
   stopBoost(): Promise<Result>;
+  /** Eine eingeschränkte App während des Boosts wieder freigeben */
+  releaseBoost(app: string): Promise<boolean>;
+  /** SlimManager mit Administrator-Rechten neu starten (Windows) */
+  relaunchAdmin(): Promise<boolean>;
   getGame(): Promise<string | null>;
   setOverlay(on: boolean): Promise<void>;
   overlaySize(w: number, h: number): Promise<void>;

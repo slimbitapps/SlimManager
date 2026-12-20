@@ -614,3 +614,205 @@ test('Mac-Messung: Befehle laufen mit neutralem Zahlenformat (LC_ALL=C)', async 
   await m.processes();
   assert.equal(env.LC_ALL, 'C');
 });
+
+// ------------------------------------------------------------------ Stufen (Standard / Hoch / Extrem)
+const W = (n, app, kind, extra = {}) => ({ pid: 200 + n, app, name: extra.name || app + '.exe', kind, prio: 'normal', cpu: 0, mem: 0, ppid: 0, win: kind === 'app', ...extra });
+const LEVEL_LIST = [
+  W(1, 'explorer', 'system'),
+  W(2, 'Word', 'app', { ppid: 201 }),
+  W(3, 'Chrome', 'app', { ppid: 201 }),
+  W(4, 'Chrome', 'background', { name: 'chrome_crashpad_handler.exe', ppid: 203, win: false }),
+  W(5, 'Code', 'app', { ppid: 201 }),
+  W(6, 'node', 'background', { ppid: 205, win: false }), // Entwickler-Server aus dem Editor
+  W(7, 'node', 'background', { ppid: 0, win: false }), // verwaister node-Prozess
+  W(8, 'TrayTool', 'background', { ppid: 201, win: false }), // Tray-App
+  W(9, 'OneDrive', 'background', { ppid: 201, win: false }), // Ballast
+  W(10, 'RtkAudUService64', 'background', { ppid: 201, win: false }), // Ton-Treiber
+  W(11, 'msedgewebview2', 'background', { ppid: 212, win: false }), // Oberfläche von SlimManager
+  W(12, 'SlimManager', 'self', { win: true }),
+  W(13, 'Widgets', 'system', { name: 'Widgets.exe' }),
+  W(14, 'NordVPN', 'background', { ppid: 201, win: false }),
+  W(15, 'Steam', 'background', { name: 'steam.exe', ppid: 201, win: false }),
+];
+const FOCUS = (level) => ({ level, lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], quiet: true, services: false });
+
+test('Fokus Standard: nur Ballast einfrieren, übriger Hintergrund in den Effizienzmodus – Apps unberührt', () => {
+  const plan = planBoost(LEVEL_LIST, { mode: 'focus', cfg: FOCUS('standard') });
+  assert.deepEqual(plan.freeze, [209]);
+  assert.ok(plan.eco.includes(208), 'Tray-App sparsam');
+  for (const pid of [202, 203, 204, 205, 206]) assert.ok(![...plan.freeze, ...plan.eco, ...plan.lower].includes(pid), `App/Helfer ${pid} unberührt`);
+});
+
+test('Fokus Hoch: alles im Hintergrund einfrieren – außer Benutztem, Treibern, VPN und der eigenen Oberfläche', () => {
+  const plan = planBoost(LEVEL_LIST, { mode: 'focus', cfg: FOCUS('high') });
+  assert.ok(plan.freeze.includes(208) && plan.freeze.includes(209), 'Tray-App + Ballast');
+  assert.ok(plan.freeze.includes(215), 'Launcher im Hintergrund darf im Fokus eingefroren werden');
+  for (const pid of [202, 203, 204, 205, 206, 207, 210, 211, 214]) assert.ok(!plan.freeze.includes(pid), `${pid} nicht einfrieren`);
+  assert.ok(plan.trim.includes(208), 'RAM der eingefrorenen wird freigegeben');
+  assert.ok(!plan.freeze.includes(213), 'Windows-Extras erst in Extrem');
+});
+
+test('Fokus Extrem: auch verwaiste Werkzeuge und Windows-Extras – offene Apps laufen weiter', () => {
+  const plan = planBoost(LEVEL_LIST, { mode: 'focus', cfg: FOCUS('extreme') });
+  assert.ok(plan.freeze.includes(207), 'verwaister node');
+  assert.ok(plan.freeze.includes(213), 'Widgets');
+  for (const pid of [202, 203, 205, 206, 210, 211, 212, 214]) assert.ok(!plan.freeze.includes(pid), `${pid} nicht einfrieren`);
+});
+
+test('Gaming Extrem: auch offene Apps pausieren, Spiel bekommt höchste Dienstgüte', () => {
+  const list = [...LEVEL_LIST, W(30, 'Game', 'game', { win: true })];
+  const plan = planBoost(list, { targetApp: 'Game', cfg: { ...GAME_CFG, freezeBg: true, level: 'extreme' } });
+  assert.deepEqual(plan.hiqos, [230]);
+  assert.ok(plan.freeze.includes(203) && plan.freeze.includes(202), 'Browser & Word pausiert');
+  assert.ok(!plan.freeze.includes(215), 'Launcher beim Zocken nie einfrieren');
+  assert.ok(!plan.freeze.includes(211) && !plan.freeze.includes(210), 'eigene Oberfläche und Ton bleiben');
+  const high = planBoost(list, { targetApp: 'Game', cfg: { ...GAME_CFG, freezeBg: true, level: 'high' } });
+  assert.ok(!high.freeze.includes(203) && high.eco.includes(203), 'Hoch: offene Apps nur sparsam');
+});
+
+test('Dienste je Stufe: Spiele-Dienste beim Zocken, Treiber und Ausnahmen bleiben', () => {
+  const { planServices } = require('../core/lib/boost.cjs');
+  assert.deepEqual(planServices([], { level: 'standard' }), []);
+  assert.deepEqual(planServices([], { level: 'standard', services: true }), ['wuauserv', 'UsoSvc', 'BITS', 'DoSvc', 'WSearch']);
+  const running = [
+    { name: 'wuauserv', display: 'Windows Update', path: 'C:\\WINDOWS\\system32\\svchost.exe -k netsvcs' },
+    { name: 'Spooler', display: 'Druckwarteschlange', path: 'C:\\WINDOWS\\System32\\spoolsv.exe' },
+    { name: 'CDPUserSvc_4f1a2', display: 'Plattformdienst', path: 'C:\\WINDOWS\\system32\\svchost.exe' },
+    { name: 'XblAuthManager', display: 'Xbox Live', path: 'C:\\WINDOWS\\system32\\svchost.exe' },
+    { name: 'AdobeUpdateService', display: 'Adobe Update', path: '"C:\\Program Files (x86)\\Common Files\\Adobe\\Updater\\AdobeUpdateService.exe"' },
+    { name: 'RtkAudioUniversalService', display: 'Realtek Audio Universal Service', path: '"C:\\Windows\\System32\\RtkAudUService64.exe"' },
+    { name: 'Steam Client Service', display: 'Steam Client Service', path: '"C:\\Program Files (x86)\\Common Files\\Steam\\steamservice.exe" /RunAsService' },
+    { name: 'LGHUBUpdaterService', display: 'LGHUB Updater', path: 'C:\\Program Files\\LGHUB\\lghub_updater.exe' },
+    { name: 'SomeVendorSvc', display: 'Vendor Helper', path: 'C:\\Program Files\\Vendor\\helper.exe' },
+    { name: 'NordVPN Service', display: 'NordVPN Service', path: 'C:\\Program Files\\NordVPN\\nordvpn-service.exe' },
+    { name: 'Dnscache', display: 'DNS-Client', path: 'C:\\WINDOWS\\system32\\svchost.exe' },
+  ];
+  const high = planServices(running, { mode: 'game', level: 'high' });
+  assert.deepEqual(high, ['wuauserv', 'AdobeUpdateService']);
+  const focusX = planServices(running, { mode: 'focus', level: 'extreme', exceptions: ['Logitech G HUB'] });
+  for (const n of ['wuauserv', 'Spooler', 'CDPUserSvc_4f1a2', 'XblAuthManager', 'AdobeUpdateService', 'SomeVendorSvc', 'Steam Client Service']) assert.ok(focusX.includes(n), n);
+  for (const n of ['RtkAudioUniversalService', 'LGHUBUpdaterService', 'NordVPN Service', 'Dnscache']) assert.ok(!focusX.includes(n), n + ' bleibt');
+  const gameX = planServices(running, { mode: 'game', level: 'extreme' });
+  assert.ok(!gameX.includes('Steam Client Service') && !gameX.includes('XblAuthManager'), 'Spiele-Dienste bleiben beim Zocken');
+});
+
+test('Boost: Effizienzmodus, Liste "Eingeschränkt" und einzelne App wieder freigeben', async () => {
+  const tw = fakeTweaks();
+  tw.eco = async (p) => (tw.log.push(['eco', ...p]), p);
+  tw.uneco = async (p) => tw.log.push(['uneco', ...p]);
+  tw.isAdmin = async () => false;
+  tw.lastFailed = [];
+  const origFreeze = tw.freeze;
+  tw.freeze = async (p) => {
+    const ok = await origFreeze(p.filter((x) => x !== 215));
+    tw.lastFailed = p.filter((x) => x === 215);
+    return ok;
+  };
+  const prio = [];
+  const b = new Boost({ setter: (pid, v) => prio.push([pid, v]), killer: () => {}, background: null, tweaks: tw });
+  const st = await b.start(LEVEL_LIST, { mode: 'focus', cfg: FOCUS('high') });
+  assert.equal(st.level, 'high');
+  assert.equal(st.admin, false);
+  assert.equal(st.denied, 1, 'Steam ließ sich nicht einfrieren');
+  assert.deepEqual(st.deniedApps, ['Steam']);
+  const tray = st.list.find((a) => a.app === 'TrayTool');
+  assert.deepEqual(tray.acts, ['frozen']);
+  assert.ok(st.list.find((a) => a.app === 'OneDrive'));
+  assert.ok(await b.release('TrayTool'));
+  assert.ok(tw.log.some((x) => x[0] === 'unfreeze' && x.includes(208)), 'aufgetaut');
+  assert.ok(!b.state().list.find((a) => a.app === 'TrayTool'), 'nicht mehr in der Liste');
+  // neue Prozesse der freigegebenen App bleiben in Ruhe
+  b.follow([...LEVEL_LIST, W(40, 'TrayTool', 'background', { ppid: 201, win: false })]);
+  await b.busy;
+  assert.ok(!tw.log.some((x) => x[0] === 'freeze' && x.includes(240)));
+  assert.equal(await b.release('gibtsnicht'), false);
+  await b.stop();
+});
+
+test('Windows-Prozessliste mit Fenster- und Eltern-Spalte (nativer Helfer) + alte Form', () => {
+  const { parseWinProcs, parseNative } = require('../core/lib/winsampler.cjs');
+  const prev = new Map();
+  const text = '10\tchrome\t500\t2048\t8\t1\t4\tC:\\Program Files\\Google\\Chrome\\chrome.exe\n11\tnode\t0\t1024\t8\t0\t10\tC:\\node\\node.exe\n12\tSystem\t0\t0\t8\tC:\\x.exe\n';
+  const list = parseWinProcs(text, prev, 1000, 4);
+  assert.equal(list[0].win, true);
+  assert.equal(list[0].parentPid, 4);
+  assert.equal(list[1].win, false);
+  assert.equal(list[1].parentPid, 10);
+  assert.equal(list[2].win, null, 'alte Form ohne Fenster-Spalte');
+  assert.equal(list[2].name, 'x.exe');
+  assert.deepEqual(parseNative('NET', 'NET 100 200'), { rx: 100, tx: 200 });
+  assert.deepEqual(parseNative('MEM', 'MEM 1000 400 50 10'), { total: 1000, active: 600, free: 400, swaptotal: 50, swapused: 10 });
+  assert.deepEqual(parseNative('BAT', 'BAT 1 80 1 1'), { hasBattery: true, percent: 80, isCharging: true, acConnected: true });
+  assert.equal(parseNative('DISKS', 'DISKS [{"mount":"C:","size":100,"used":25}]')[0].use, 25);
+  assert.equal(parseNative('MEM', null), null);
+});
+
+test('Windows: Fenster entscheidet App oder Hintergrund', () => {
+  const { classify } = require('../core/lib/procs.cjs');
+  const base = { pid: 50, name: 'ToolHelper.exe', path: 'C:\\Program Files\\Tool' };
+  assert.equal(classify({ ...base, win: true }, { platform: 'win32' }), 'app', 'Helfer-Name, aber mit Fenster');
+  assert.equal(classify({ ...base, name: 'Tool.exe', win: false }, { platform: 'win32' }), 'background');
+  assert.equal(classify({ ...base, name: 'Tool.exe' }, { platform: 'win32' }), 'app', 'ohne Fenster-Info wie bisher');
+});
+
+test('Einstellungen: Stufe wird geprüft', () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'slimmanager-lvl-')), 's.json');
+  const s = new SettingsStore(f);
+  assert.equal(s.data.boost.focus.level, 'standard');
+  s.update({ boost: { focus: { level: 'extreme' }, game: { level: 'turbo' } } });
+  assert.equal(s.data.boost.focus.level, 'extreme');
+  assert.equal(s.data.boost.game.level, 'standard');
+});
+
+test('Fokus drosselt die Leistung nicht mehr von selbst (auch bei alten Einstellungen)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slimmanager-q-'));
+  assert.equal(new SettingsStore(path.join(dir, 'neu.json')).data.boost.focus.quiet, false);
+  const f = path.join(dir, 'alt.json');
+  fs.writeFileSync(f, JSON.stringify({ version: 2, boost: { focus: { quiet: true } } }));
+  assert.equal(new SettingsStore(f).data.boost.focus.quiet, false);
+});
+
+test('Gaming Extrem unter Windows: Kerne wach, voller Takt, Aufnahme aus – Rückweg in umgekehrter Reihenfolge', async () => {
+  const { Tweaks, HIGH_PERF } = require('../core/lib/tweaks.cjs');
+  const calls = [];
+  const reg = new Map([['GameDVR_Enabled', '0x1']]);
+  const exec = (cmd, args, _o, cb) => {
+    calls.push(cmd + ' ' + args.join(' '));
+    if (cmd === 'reg') {
+      if (args[0] === 'query') return reg.has(args[3]) ? cb(null, `    ${args[3]}    REG_DWORD    ${reg.get(args[3])}`) : cb(new Error('nicht da'));
+      return cb(null, 'ok');
+    }
+    if (args[0] === '/getactivescheme') return cb(null, 'Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)');
+    if (args[0] === '/list') return cb(null, `381b4222-f694-41f0-9685-ff5bb260df2e (Balanced) *\n${HIGH_PERF}  (High performance)`);
+    if (args[0] === '/q') return cb(null, 'Index der aktuellen Wechselstromeinstellung: 0x00000005\nIndex der aktuellen Gleichstromeinstellung: 0x00000005');
+    cb(null, '');
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slimmanager-tw-'));
+  const tw = new Tweaks({ platform: 'win32', dir, exec, spawner: () => ({ stdin: { write() {} }, stdout: { on() {} }, on() {}, exitCode: null }) });
+  tw.cmd = async () => true;
+  assert.equal(await tw.power('high', { level: 2 }), 'max');
+  for (const s of ['CPMINCORES 100', 'PROCTHROTTLEMIN 100', 'PERFBOOSTMODE 2']) assert.ok(calls.some((c) => c.includes(HIGH_PERF) && c.includes(s)), s);
+  assert.equal(await tw.gameCaptureOff(), true);
+  assert.ok(calls.some((c) => c.includes('GameDVR_Enabled /t REG_DWORD /d 0')));
+  calls.length = 0;
+  await tw.restorePower();
+  assert.ok(calls[0].startsWith('reg delete') && calls[0].includes('AppCaptureEnabled'), 'zuletzt Geändertes zuerst zurück');
+  assert.ok(calls.some((c) => c.includes('GameDVR_Enabled /t REG_DWORD /d 1')), 'alter Wert wieder da');
+  assert.ok(calls.at(-1).includes('/setactive 381b4222'), 'zum Schluss wieder der alte Energieplan');
+  assert.equal(tw.busy(), false);
+});
+
+test('Boost Extrem beim Zocken: Spiel-Extras nur mit Admin-Rechten vollständig', async () => {
+  const tw = fakeTweaks();
+  tw.isAdmin = async () => true;
+  tw.gameCaptureOff = async () => true;
+  tw.purgeStandby = async () => true;
+  const b = new Boost({ setter: () => {}, killer: () => {}, background: null, tweaks: tw });
+  const st = await b.start([P(1, 'Game', 'game')], { targetApp: 'Game', cfg: { ...GAME_CFG, power: true, level: 'extreme' } });
+  assert.deepEqual(st.extras, ['capture', 'standby']);
+  await b.stop();
+  tw.isAdmin = async () => false;
+  const st2 = await b.start([P(1, 'Game', 'game')], { targetApp: 'Game', cfg: { ...GAME_CFG, power: true, level: 'extreme' } });
+  assert.deepEqual(st2.extras, ['capture']);
+  await b.stop();
+});

@@ -1,9 +1,11 @@
 'use strict';
 /**
- * Windows: sparsame Messungen über EINE dauerhaft laufende PowerShell (statt vieler teurer WMI-Abfragen).
- *  "P" → Prozessliste über .NET (Process.GetProcesses – so billig wie der Task-Manager), Pfade werden zwischengespeichert
+ * Windows: sparsame Messungen über EINEN dauerhaft laufenden Helfer.
+ *  - In der fertigen App: der native Helfer in der SlimManager-Programmdatei (SM_HELPER, siehe src-tauri/src/helper.rs) –
+ *    ~3 MB statt ~80 MB, kein WMI, kein netstat. Liefert auch Netzwerk, Speicher, Laufwerke und Akku.
+ *  - Sonst (Entwickeln, Rauchtest): eine PowerShell mit denselben Befehlen "P", "G", "I".
+ *  "P" → Prozessliste (pid, Name, Rechenzeit, Speicher, Priorität, sichtbares Fenster, Eltern-Prozess, Datei)
  *  "G" → GPU-Auslastung gesamt + pro Prozess (Leistungsindikatoren, in jeder Windows-Sprache gleich)
- * Netzwerk kommt aus "netstat -e" (kleines Programm, kein WMI).
  */
 const { spawn, execFile } = require('node:child_process');
 const path = require('node:path');
@@ -54,7 +56,8 @@ while ($true) {
       if ($null -eq $file) { $file = [SlimProc]::Path($id); $paths[$id] = $file }
       $prio = 8; try { $prio = $p.BasePriority } catch {}
       $ws = 0; try { $ws = $p.WorkingSet64 } catch {}
-      [void]$sb.Append($id).Append($T).Append($p.ProcessName).Append($T).Append($cpu).Append($T).Append($ws).Append($T).Append($prio).Append($T).Append($file).Append($N)
+      $win = 0; try { if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $win = 1 } } catch {}
+      [void]$sb.Append($id).Append($T).Append($p.ProcessName).Append($T).Append($cpu).Append($T).Append($ws).Append($T).Append($prio).Append($T).Append($win).Append($T).Append(0).Append($T).Append($file).Append($N)
     }
     foreach ($k in @($paths.Keys)) { if (-not $seen.ContainsKey($k)) { $paths.Remove($k) } }
     [Console]::Out.Write($sb.ToString())
@@ -91,7 +94,8 @@ const PSEUDO = new Set(['Idle', 'System', 'Registry', 'Memory Compression', 'Sec
 /**
  * Ausgabe von "P" → Liste im Format von systeminformation (damit procs.cjs gleich bleibt).
  * CPU in % der GESAMTEN CPU aus der Differenz der Rechenzeit seit der letzten Messung.
- * @param {string} text  Zeilen "pid \t name \t cpu-ms \t workingset \t basis-priorität \t datei"
+ * @param {string} text  Zeilen "pid \t name \t cpu-ms \t workingset \t basis-priorität \t fenster \t eltern \t datei"
+ *                       (ältere Form ohne fenster/eltern wird auch verstanden)
  * @param {Map<number, number>} prev  pid → cpu-ms der letzten Messung (wird aktualisiert)
  */
 function parseWinProcs(text, prev, dtMs, cores) {
@@ -106,11 +110,14 @@ function parseWinProcs(text, prev, dtMs, cores) {
     next.set(pid, cpuMs);
     const before = prev.get(pid);
     const cpu = before !== undefined && dtMs > 0 ? Math.max(0, ((cpuMs - before) / (dtMs * Math.max(1, cores))) * 100) : 0;
-    const file = f.slice(5).join('\t').trim();
+    const full = f.length >= 8;
+    const file = f.slice(full ? 7 : 5).join('\t').trim();
     const name = file ? path.win32.basename(file) : PSEUDO.has(f[1]) ? f[1] : `${f[1]}.exe`;
     list.push({
       pid,
-      parentPid: 0,
+      parentPid: full ? Number(f[6]) || 0 : 0,
+      // Hat der Prozess ein sichtbares Fenster? (null = unbekannt)
+      win: full ? f[5] === '1' : null,
       name,
       cpu: Math.round(cpu * 10) / 10,
       memRss: (Number(f[3]) || 0) / 1024,
@@ -158,10 +165,36 @@ function parsePmon(out) {
   return perPid;
 }
 
+/** Antwort-Kennung je Befehl (Zeilen-Antworten) */
+const PREFIX = { G: 'GPU', I: 'ICON', N: 'NET', M: 'MEM', D: 'DISKS', B: 'BAT' };
+
+/** Antworten des nativen Helfers → Werte im Format von systeminformation */
+function parseNative(kind, line) {
+  if (typeof line !== 'string') return null;
+  const rest = line.trim().slice(kind.length).trim();
+  const n = rest.split(/\s+/).map(Number);
+  if (kind === 'NET') return n.length >= 2 && n.every(Number.isFinite) ? { rx: n[0], tx: n[1] } : null;
+  if (kind === 'MEM') return n.length >= 4 && n.every(Number.isFinite) && n[0] > 0 ? { total: n[0], active: n[0] - n[1], free: n[1], swaptotal: n[2], swapused: n[3] } : null;
+  if (kind === 'BAT') return n.length >= 4 ? { hasBattery: n[0] === 1, percent: n[1], isCharging: n[2] === 1, acConnected: n[3] === 1 } : null;
+  if (kind === 'DISKS') {
+    try {
+      return JSON.parse(rest).map((d) => ({ fs: d.mount, mount: d.mount, size: d.size, used: d.used, use: d.size ? (d.used / d.size) * 100 : 0 }));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 class WinSampler {
-  constructor({ spawner = spawn, exec = execFile } = {}) {
+  /**
+   * @param {{spawner?: Function, exec?: Function, native?: string}} [o]
+   *   native = Pfad zur SlimManager-Programmdatei mit eingebautem Helfer (sonst PowerShell)
+   */
+  constructor({ spawner = spawn, exec = execFile, native = process.env.SM_HELPER || '' } = {}) {
     this.spawner = spawner;
     this.exec = exec;
+    this.native = native;
     this.proc = null;
     this.queue = []; // wartende Anfragen: { kind, resolve }
     this.buf = '';
@@ -171,14 +204,19 @@ class WinSampler {
 
   ensure() {
     if (this.proc && this.proc.exitCode === null) return this.proc;
-    // Als Skript-Datei starten; die Schleife liest danach die Befehle von stdin
-    const file = path.join(os.tmpdir(), 'slimmanager-sampler.ps1');
-    try {
-      fs.writeFileSync(file, '\ufeff' + SCRIPT.replace(/\r?\n/g, '\r\n'));
-    } catch {
-      /* egal – dann schlägt der Start fehl und es geht ohne */
+    let p;
+    if (this.native) {
+      p = this.spawner(this.native, ['--slim-helper'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    } else {
+      // Als Skript-Datei starten; die Schleife liest danach die Befehle von stdin
+      const file = path.join(os.tmpdir(), 'slimmanager-sampler.ps1');
+      try {
+        fs.writeFileSync(file, '\ufeff' + SCRIPT.replace(/\r?\n/g, '\r\n'));
+      } catch {
+        /* egal – dann schlägt der Start fehl und es geht ohne */
+      }
+      p = this.spawner('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     }
-    const p = this.spawner('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     this.proc = p;
     this.buf = '';
     p.stdout.setEncoding?.('utf8');
@@ -211,7 +249,7 @@ class WinSampler {
         if (i < 0) return;
         const line = this.buf.slice(0, i);
         this.buf = this.buf.slice(i + 1);
-        if (!line.startsWith(q.kind === 'I' ? 'ICON' : 'GPU')) continue; // Begrüßungstext o. Ä. überspringen
+        if (!line.startsWith(PREFIX[q.kind] || q.kind)) continue; // Begrüßungstext o. Ä. überspringen
         this.queue.shift();
         q.resolve(line);
       }
@@ -266,8 +304,21 @@ class WinSampler {
     return line === null ? null : parseWinGpu(line);
   }
 
-  net() {
+  /** Netzwerk-Zähler (Bytes): nativ ohne eigenes Programm, sonst über "netstat -e" */
+  async net() {
+    if (this.native) return parseNative('NET', await this.ask('N', 4000));
     return new Promise((resolve) => this.exec('netstat', ['-e'], { windowsHide: true, timeout: 4000 }, (err, out) => resolve(err ? null : parseNetstat(out))));
+  }
+
+  /** Nur nativer Helfer: Arbeitsspeicher + Auslagerung, Laufwerke, Akku (sonst null → systeminformation) */
+  async mem() {
+    return this.native ? parseNative('MEM', await this.ask('M', 4000)) : null;
+  }
+  async disks() {
+    return this.native ? parseNative('DISKS', await this.ask('D', 6000)) : null;
+  }
+  async battery() {
+    return this.native ? parseNative('BAT', await this.ask('B', 4000)) : null;
   }
 
   pmon() {
@@ -291,4 +342,4 @@ class WinSampler {
   }
 }
 
-module.exports = { WinSampler, parseWinProcs, parseWinGpu, parseNetstat, parsePmon, SCRIPT };
+module.exports = { WinSampler, parseWinProcs, parseWinGpu, parseNetstat, parsePmon, parseNative, SCRIPT };

@@ -2,9 +2,14 @@
 /**
  * Eingriffe ins System für Boost & Fokus – alle umkehrbar und absturzsicher:
  *  - Einfrieren (Prozess pausieren): Windows über NtSuspendProcess, Mac/Linux über SIGSTOP
+ *  - Effizienzmodus (Windows 10/11: EcoQoS + Priorität "Leerlauf" – wie im Task-Manager): Programm läuft weiter,
+ *    aber auf den sparsamen Kernen mit niedrigem Takt → kühler, leiser. Fürs Spiel das Gegenteil: höchste Dienstgüte.
  *  - CPU-Kerne für Hintergrund-Programme beschränken, Arbeitsspeicher freigeben (Windows)
- *  - Energieplan "Höchstleistung" bzw. "leise" (Turbo aus) (Windows, ohne Admin-Rechte)
- *  - Windows-Update & Co. pausieren (Windows, fragt einmal nach Admin-Rechten)
+ *  - Energieplan "Höchstleistung" bzw. "leise" (Turbo aus, passive Kühlung) (Windows, ohne Admin-Rechte)
+ *  - Dienste anhalten und angehalten halten (Windows, fragt einmal nach Admin-Rechten)
+ *
+ * Unter Windows erledigt das ein nativer Helfer in der SlimManager-Programmdatei (SM_HELPER, src-tauri/src/helper.rs);
+ * ohne ihn (Entwickeln, Rauchtest) eine PowerShell mit denselben Befehlen.
  *
  * Sicherheitsnetz (dreifach):
  *  1. Normales Ende: Boost.stop() macht alles rückgängig.
@@ -20,8 +25,9 @@ const { spawn, execFile } = require('node:child_process');
 const HIGH_PERF = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c';
 const ULTIMATE = 'e9a42b02-d5df-448d-aa00-03f14749eb61';
 const GUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-/** Dienste, die während Boost/Fokus pausieren (nur mit Admin-Bestätigung) */
+/** Dienste, die während Boost/Fokus pausieren (nur mit Admin-Bestätigung) – Grundliste, die Stufen erweitern sie (boost.cjs) */
 const SERVICES = ['wuauserv', 'UsoSvc', 'BITS', 'DoSvc', 'WSearch'];
+const SVC_NAME = /^[A-Za-z0-9_.\-@ ]{1,120}$/;
 
 // ------------------------------------------------------------------ Windows-Helfer (PowerShell + C#)
 /**
@@ -97,8 +103,8 @@ while ($true) {
 `;
 
 /** Admin-Helfer: Dienste anhalten, warten bis SlimManager fertig ist (oder weg), Dienste wieder starten. */
-function servicesScript(parentPid, flag) {
-  const names = SERVICES.map((n) => `'${n}'`).join(',');
+function servicesScript(parentPid, flag, list = SERVICES) {
+  const names = list.filter((n) => SVC_NAME.test(n)).map((n) => `'${n.replace(/'/g, "''")}'`).join(',');
   const f = flag.replace(/'/g, "''");
   return [
     "$ErrorActionPreference = 'SilentlyContinue'",
@@ -133,8 +139,9 @@ class Tweaks {
    * @param {{platform?: string, dir?: string, log?: Function, exec?: Function, spawner?: Function}} [o]
    *   dir = Ordner für undo.json · exec/spawner im Test austauschbar
    */
-  constructor({ platform = process.platform, dir = os.tmpdir(), log = () => {}, exec = execFile, spawner = spawn } = {}) {
+  constructor({ platform = process.platform, dir = os.tmpdir(), log = () => {}, exec = execFile, spawner = spawn, native = process.env.SM_HELPER || '' } = {}) {
     this.platform = platform;
+    this.native = platform === 'win32' ? native : '';
     this.file = path.join(dir, 'undo.json');
     this.log = log;
     this.exec = exec;
@@ -151,21 +158,26 @@ class Tweaks {
   }
   /** Was dieses System kann (für die Oberfläche) */
   caps() {
-    return { freeze: true, cores: this.win, trim: this.win, power: this.win, services: this.win };
+    return { freeze: true, cores: this.win, trim: this.win, power: this.win, services: this.win, eco: this.win && !!this.native, levels: true };
   }
 
   // ------------------------------------------------------------ Notizbuch (undo.json)
   read() {
     try {
       const j = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      return { frozen: j.frozen || [], affinity: j.affinity || [], power: j.power || [], bg: j.bg || [], services: j.services || null };
+      return { frozen: j.frozen || [], affinity: j.affinity || [], power: j.power || [], bg: j.bg || [], eco: j.eco || [], services: j.services || null };
     } catch {
-      return { frozen: [], affinity: [], power: [], bg: [], services: null };
+      return { frozen: [], affinity: [], power: [], bg: [], eco: [], services: null };
     }
+  }
+  /** Ist gerade irgendetwas verändert? */
+  busy() {
+    const j = this.journal;
+    return !!(j.frozen.length || j.affinity.length || j.power.length || j.bg.length || j.eco.length || j.services);
   }
   save() {
     try {
-      const empty = !this.journal.frozen.length && !this.journal.affinity.length && !this.journal.power.length && !this.journal.bg.length && !this.journal.services;
+      const empty = !this.busy();
       if (empty) fs.rmSync(this.file, { force: true });
       else fs.writeFileSync(this.file, JSON.stringify(this.journal));
     } catch {
@@ -177,21 +189,27 @@ class Tweaks {
   ensureHelper() {
     if (!this.win) return null;
     if (this.helper && !this.helper.killed && this.helper.exitCode === null) return this.helper;
-    // Als Skript-Datei starten (statt verschlüsselter Befehlszeile) – Virenscanner mögen das lieber
-    const file = this.scriptFile('slimmanager-helper.ps1', WIN_HELPER);
-    const p = this.spawner('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    let p;
+    if (this.native) p = this.spawner(this.native, ['--slim-helper'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    else {
+      // Als Skript-Datei starten (statt verschlüsselter Befehlszeile) – Virenscanner mögen das lieber
+      const file = this.scriptFile('slimmanager-helper.ps1', WIN_HELPER);
+      p = this.spawner('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    }
     this.helper = p;
     let buf = '';
     p.stdout.on('data', (d) => {
       buf += d;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
-        const [id, ok] = buf.slice(0, i).trim().split(' ');
+        const line = buf.slice(0, i).trim();
         buf = buf.slice(i + 1);
+        const [id, ok] = line.split(' ', 2);
+        const data = line.split(' ').slice(2).join(' ');
         const w = this.wait.get(id);
         if (w) {
           this.wait.delete(id);
-          w(ok === '1');
+          w(ok === '1', data);
         }
       }
     });
@@ -214,23 +232,28 @@ class Tweaks {
     return file;
   }
   cmd(line, timeout = 8000) {
+    return this.cmdData(line, timeout).then((r) => r.ok);
+  }
+  /** Befehl mit Antwort-Daten: { ok, data } */
+  cmdData(line, timeout = 8000) {
     const p = this.ensureHelper();
-    if (!p) return Promise.resolve(false);
+    if (!p) return Promise.resolve({ ok: false, data: '' });
     const id = String(++this.seq);
+    const resolveFalse = () => ({ ok: false, data: '' });
     return new Promise((resolve) => {
       const t = setTimeout(() => {
         this.wait.delete(id);
-        resolve(false);
+        resolve(resolveFalse());
       }, timeout);
-      this.wait.set(id, (ok) => {
+      this.wait.set(id, (ok, data = '') => {
         clearTimeout(t);
-        resolve(ok);
+        resolve({ ok, data });
       });
       try {
         p.stdin.write(`${id} ${line}\n`);
       } catch {
         clearTimeout(t);
-        resolve(false);
+        resolve(resolveFalse());
       }
     });
   }
@@ -270,8 +293,10 @@ class Tweaks {
   }
 
   // ------------------------------------------------------------ Einfrieren
+  /** Einfrieren. Gibt die geklappten pids zurück; this.lastFailed = pids, die nicht gingen (meist fehlende Admin-Rechte) */
   async freeze(pids) {
     const done = [];
+    this.lastFailed = [];
     for (const pid of pids) {
       if (!Number.isInteger(pid) || pid <= 4 || pid === process.pid) continue;
       let ok = false;
@@ -286,6 +311,7 @@ class Tweaks {
         }
       }
       if (ok) done.push(pid);
+      else this.lastFailed.push(pid);
     }
     if (done.length) {
       this.journal.frozen.push(...done);
@@ -343,16 +369,107 @@ class Tweaks {
     return n;
   }
 
+  // ------------------------------------------------------------ Effizienzmodus / Dienstgüte (Windows, nativer Helfer)
+  /** Effizienzmodus an. Gibt die geklappten pids zurück. */
+  async eco(pids) {
+    if (!this.win || !this.native) return [];
+    const done = [];
+    for (const pid of pids) if (Number.isInteger(pid) && pid > 4 && pid !== process.pid && (await this.cmd(`E ${pid}`))) done.push(pid);
+    if (done.length) {
+      this.journal.eco.push(...done);
+      this.save();
+    }
+    return done;
+  }
+  /** Höchste Dienstgüte fürs Spiel (Windows schiebt es nie auf die sparsamen Kerne) */
+  async highQos(pids) {
+    if (!this.win || !this.native) return [];
+    const done = [];
+    for (const pid of pids) if (await this.cmd(`HQ ${pid}`)) done.push(pid);
+    if (done.length) {
+      this.journal.eco.push(...done);
+      this.save();
+    }
+    return done;
+  }
+  async uneco(pids) {
+    if (!this.win || !this.native) return;
+    for (const pid of pids) await this.cmd(`ER ${pid}`);
+    const set = new Set(pids);
+    this.journal.eco = this.journal.eco.filter((p) => !set.has(p));
+    this.save();
+  }
+
+  // ------------------------------------------------------------ Spiel-Extras (Windows)
+  reg(args) {
+    return new Promise((resolve) => this.exec('reg', args, { windowsHide: true, timeout: 8000 }, (err, out) => resolve(err ? null : String(out))));
+  }
+  /**
+   * Hintergrund-Aufnahme der Xbox Game Bar ausschalten (nimmt sonst ständig die letzten Minuten auf und kostet FPS).
+   * Merkt sich den alten Wert und stellt ihn danach wieder her. Ohne Admin-Rechte (nur eigener Benutzer).
+   */
+  async gameCaptureOff() {
+    if (!this.win) return false;
+    const KEYS = [
+      ['HKCU\\System\\GameConfigStore', 'GameDVR_Enabled'],
+      ['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR', 'AppCaptureEnabled'],
+    ];
+    const undo = [];
+    let done = false;
+    for (const [key, name] of KEYS) {
+      const q = await this.reg(['query', key, '/v', name]);
+      const old = q && /0x([0-9a-f]+)/i.exec(q);
+      if (old && parseInt(old[1], 16) === 0) continue; // schon aus
+      if ((await this.reg(['add', key, '/v', name, '/t', 'REG_DWORD', '/d', '0', '/f'])) === null) continue;
+      undo.push(old ? `reg add ${key} /v ${name} /t REG_DWORD /d ${parseInt(old[1], 16)} /f` : `reg delete ${key} /v ${name} /f`);
+      done = true;
+    }
+    if (undo.length) {
+      this.journal.power.push(...undo);
+      this.save();
+      for (const u of undo) await this.cmd(`U ${u}`);
+    }
+    return done;
+  }
+  /** Arbeitsspeicher-Cache leeren (mehr freier RAM fürs Spiel, weniger Nachlade-Ruckler) – nur mit Admin-Rechten */
+  async purgeStandby() {
+    if (!this.win || !this.native) return false;
+    return this.cmd('PS', 15000);
+  }
+
+  // ------------------------------------------------------------ Admin & Dienste-Liste (Windows)
+  /** Läuft SlimManager mit Admin-Rechten? (nur mit nativem Helfer sicher feststellbar, sonst null) */
+  async isAdmin() {
+    if (!this.win) return null;
+    if (this.adminKnown !== undefined) return this.adminKnown;
+    if (!this.native) return null;
+    const r = await this.cmdData('ADM', 4000);
+    this.adminKnown = r.ok;
+    this.idle();
+    return r.ok;
+  }
+  /** Laufende Dienste: [{name, display, pid, start, path}] (nur nativer Helfer) */
+  async listServices() {
+    if (!this.win || !this.native) return [];
+    const r = await this.cmdData('SV', 15000);
+    try {
+      return r.ok ? JSON.parse(r.data) : [];
+    } catch {
+      return [];
+    }
+  }
+
   // ------------------------------------------------------------ Energieplan (Windows, ohne Admin)
   run(args) {
     return new Promise((resolve) => this.exec('powercfg', args, { windowsHide: true, timeout: 8000 }, (err, out) => resolve(err ? null : String(out))));
   }
   /**
    * 'high' = Höchstleistung (Ultimative/Höchstleistung, sonst Mindest-CPU-Takt 100 %)
-   * 'quiet' = Turbo aus (max. 99 %) → deutlich kühler und leiser
+   * 'quiet' = Turbo aus (max. 99 % + Boost-Modus aus) → kühler und leiser, aber langsamer (nur auf Wunsch)
+   *   opts.level (nur 'high'): 1 = Kerne nicht mehr schlafen legen, 2 = zusätzlich voller Takt + aggressiver Turbo
    * @returns {Promise<string|null>} was eingestellt wurde, oder null
    */
-  async power(mode) {
+  async power(mode, opts = {}) {
     if (!this.win) return null;
     const active = await this.run(['/getactivescheme']);
     const current = active && GUID_RE.exec(active)?.[0];
@@ -362,16 +479,29 @@ class Tweaks {
     if (mode === 'high') {
       const list = (await this.run(['/list'])) || '';
       const target = list.toLowerCase().includes(ULTIMATE) ? ULTIMATE : list.toLowerCase().includes(HIGH_PERF) ? HIGH_PERF : null;
+      let scheme = current;
       if (target && target !== current.toLowerCase()) {
         if ((await this.run(['/setactive', target])) !== null) {
           undo.push(`powercfg /setactive ${current}`);
+          scheme = target;
           what = 'high';
         }
       } else if (!target) {
         what = (await this.setProc(current, 'PROCTHROTTLEMIN', 100, undo)) ? 'high' : null;
       } else what = 'high'; // läuft schon
+      const level = opts.level || 0;
+      // Hoch: keine CPU-Kerne schlafen legen (kein Aufwach-Ruckeln)
+      if (level >= 1 && (await this.setProc(scheme, 'CPMINCORES', 100, undo))) what = 'high';
+      // Extrem: voller Takt von Anfang an + aggressiver Turbo (lauter, aber gleichmäßigere Bilder)
+      if (level >= 2) {
+        if (await this.setProc(scheme, 'PROCTHROTTLEMIN', 100, undo)) what = 'high';
+        if (await this.setProc(scheme, 'PERFBOOSTMODE', 2, undo)) what = 'high';
+      }
+      if (what === 'high' && level >= 1) what = level >= 2 ? 'max' : 'high';
     } else if (mode === 'quiet') {
       what = (await this.setProc(current, 'PROCTHROTTLEMAX', 99, undo)) ? 'quiet' : null;
+      // Manche CPUs ignorieren die 99 % – den Boost-Modus zusätzlich ausschalten (versteckte Einstellung, geht trotzdem)
+      if (await this.setProc(current, 'PERFBOOSTMODE', 0, undo)) what = 'quiet';
     }
     if (undo.length) {
       this.journal.power.push(...undo);
@@ -392,38 +522,60 @@ class Tweaks {
     return true;
   }
   async restorePower() {
-    const cmds = this.journal.power.splice(0);
+    // Rückwärts, damit z. B. erst die Werte und dann der alte Energieplan zurückkommen
+    const cmds = this.journal.power.splice(0).reverse();
     for (const c of cmds) {
-      const parts = c.split(' ').slice(1);
-      await this.run(parts);
+      const [prog, ...parts] = c.split(' ');
+      if (prog === 'reg') await this.reg(parts);
+      else await this.run(parts);
     }
     if (cmds.length && this.win) await this.cmd('UC');
     this.save();
   }
 
   // ------------------------------------------------------------ Dienste (Windows, Admin)
-  /** Startet den Admin-Helfer (Windows fragt einmal nach). Ergebnis: Anzahl angehaltener Dienste oder Fehler. */
-  async pauseServices() {
+  /**
+   * Startet den Admin-Helfer (Windows fragt einmal nach – oder gar nicht, wenn SlimManager schon Admin ist).
+   * Er hält die Dienste an, hält sie angehalten und startet sie danach wieder.
+   * Ergebnis: { ok, stopped: Anzahl, names: [...] } oder { ok: false, error }.
+   */
+  async pauseServices(list = SERVICES) {
     if (!this.win) return { ok: false, error: 'unsupported' };
+    const names = [...new Set(list)].filter((n) => SVC_NAME.test(n));
+    if (!names.length) return { ok: true, stopped: 0, names: [] };
     const flag = path.join(os.tmpdir(), `slimmanager-svc-${process.pid}-${Date.now()}`);
-    const file = this.scriptFile('slimmanager-services.ps1', servicesScript(process.pid, flag)).replace(/'/g, "''");
-    const outer = `Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"${file}"'`;
-    const started = await new Promise((resolve) =>
-      this.exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', outer], { windowsHide: true, timeout: 60000 }, (err) => resolve(!err)),
-    );
-    if (!started) return { ok: false, error: 'admin-denied' };
+    let started;
+    if (this.native) {
+      try {
+        fs.writeFileSync(flag + '.list', names.join('\r\n'));
+      } catch {
+        return { ok: false, error: 'failed' };
+      }
+      started = await this.cmd(`X --slim-svc ${process.pid} "${flag}"`, 120000);
+    } else {
+      const file = this.scriptFile('slimmanager-services.ps1', servicesScript(process.pid, flag, names)).replace(/'/g, "''");
+      const outer = `Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"${file}"'`;
+      started = await new Promise((resolve) =>
+        this.exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', outer], { windowsHide: true, timeout: 60000 }, (err) => resolve(!err)),
+      );
+    }
+    if (!started) {
+      fs.rmSync(flag + '.list', { force: true });
+      return { ok: false, error: 'admin-denied' };
+    }
     this.journal.services = flag;
     this.save();
-    // Warten, bis der Helfer gemeldet hat, welche Dienste er angehalten hat
-    for (let i = 0; i < 40; i++) {
+    // Warten, bis der Helfer gemeldet hat, welche Dienste er angehalten hat (viele Dienste brauchen etwas)
+    for (let i = 0; i < 240; i++) {
       try {
-        const names = fs.readFileSync(flag + '.ok', 'utf8').trim();
-        return { ok: true, stopped: names ? names.split(',').length : 0 };
+        const text = fs.readFileSync(flag + '.ok', 'utf8').trim();
+        const stopped = text ? text.split(',').map((x) => x.trim()).filter(Boolean) : [];
+        return { ok: true, stopped: stopped.length, names: stopped };
       } catch {
         await new Promise((r) => setTimeout(r, 500));
       }
     }
-    return { ok: true, stopped: null };
+    return { ok: true, stopped: null, names: [] };
   }
   resumeServices() {
     const flag = this.journal.services;
@@ -441,6 +593,8 @@ class Tweaks {
   async restoreAll() {
     const j = this.journal;
     await this.unfreeze([...j.frozen]);
+    await this.uneco([...j.eco]);
+    j.eco = [];
     await this.restoreCores([...j.affinity]);
     for (const pid of [...j.bg]) {
       execFile('/usr/sbin/taskpolicy', ['-B', '-p', String(pid)], () => {});
@@ -454,7 +608,7 @@ class Tweaks {
   /** Beim Start: Reste eines abgestürzten Laufs aufräumen (z. B. nach Neustart des PCs) */
   async recover() {
     const j = this.journal;
-    if (!j.frozen.length && !j.affinity.length && !j.power.length && !j.bg.length && !j.services) return false;
+    if (!this.busy()) return false;
     this.log('recover', JSON.stringify(j));
     await this.restoreAll();
     return true;
@@ -462,8 +616,7 @@ class Tweaks {
 
   /** Nichts mehr eingefroren/verändert → Helfer beenden (spart Arbeitsspeicher) */
   idle() {
-    const j = this.journal;
-    if (j.frozen.length || j.affinity.length || j.power.length || j.bg.length || j.services) return;
+    if (this.busy()) return;
     this.close();
     this.helper = null;
     this.watchdog = null;

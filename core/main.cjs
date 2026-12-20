@@ -665,7 +665,9 @@ const RPC = {
   'icon:get': (p) => appIcon(p, { dir: USERDATA, winSampler: monitor.ws }),
   'boost:get': () => boost.state(),
   'boost:start': (appName, mode) => startBoost(String(appName || ''), false, mode),
-  'boost:caps': () => tweaks.caps(),
+  'boost:caps': async () => ({ ...tweaks.caps(), admin: await tweaks.isAdmin() }),
+  /** Eine eingeschränkte App während des Boosts wieder freigeben */
+  'boost:release': (app) => boost.release(String(app || '')),
   'boost:stop': () => stopBoost(),
   'game:get': () => detectGame(procCache.groups),
   'overlay:set': (on) => setOverlay(!!on),

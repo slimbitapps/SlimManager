@@ -57,6 +57,17 @@ kein Konto, keine Werbung, alles lokal.
 - Noch offen: Mini-Anzeige/Taskleiste/Tastenkürzel unter Windows von Hand prüfen; Portable-ZIP braucht WebView2
   (bei Windows 11 immer da, bei Windows 10 fast immer – der Installer lädt es sonst nach)
 
+## Version 1.1 – Fokus/Boost-Stufen & sparsamer Windows-Helfer (Zweig "update/fokus-stufen-windows")
+
+- Stufen Standard / Hoch / Extrem für Gaming und Fokus (boost.cjs): Hoch friert allen Hintergrund ohne Fenster ein
+  (außer Benutztem, Treibern, VPN, Virenschutz), Extrem auch Windows-Extras, fremde Dienste und beim Zocken offene Apps
+- Windows: Effizienzmodus (EcoQoS) für Hintergrund, höchste Dienstgüte fürs Spiel, Fenster-Erkennung (App vs. Hintergrund),
+  Dienste je Stufe – werden angehalten gehalten und danach wieder gestartet; passive Kühlung + Boost-Modus aus im Fokus
+- Liste „Eingeschränkt“ mit „Freigeben“ pro App; Hinweis + „Als Administrator neu starten“, wenn Rechte fehlen
+- Nativer Helfer (src-tauri/src/helper.rs, `SlimManager.exe --slim-helper`) ersetzt alle PowerShell-Helfer und netstat
+  → Windows-Grundlast deutlich kleiner; Kern mit kleinerem JavaScript-Speicher, misst ohne Zuschauer nur alle 10 s
+- Nächster großer Schritt für Größe/RAM: Kern von Node.js nach Rust portieren (Node-Laufzeit = ~110 MB der App)
+
 ## Noch auf echtem Windows zu prüfen (konnte am Mac nicht getestet werden)
 
 - Einfrieren/Auftauen, RAM freigeben und Energieplan lesen prüft jetzt der Rauchtest in GitHub Actions automatisch

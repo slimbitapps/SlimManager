@@ -6,6 +6,7 @@
  *
  *   node test/smoke.cjs src-tauri/binaries/slimmanager-core-<plattform>[.exe]
  *   node test/smoke.cjs            (ohne Pfad: node core/main.cjs)
+ *   SM_HELPER=<SlimManager.exe> node test/smoke.cjs …   → Windows: mit dem nativen Helfer statt PowerShell
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -16,6 +17,7 @@ const WebSocket = require('ws');
 
 const exe = process.argv[2] ? path.resolve(process.argv[2]) : null;
 const WIN = process.platform === 'win32';
+const NATIVE = WIN && !!process.env.SM_HELPER;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function until(fn, ms, what) {
@@ -110,6 +112,19 @@ async function coreChecks() {
   const withPath = procs.flat.filter((p) => p.path);
   console.log(`✓ Prozesse: ${procs.flat.length} (mit Pfad: ${withPath.length}, Gruppen: ${procs.groups.length})`);
   assert.ok(withPath.length > 0, 'Prozesse mit Programmpfad');
+  if (NATIVE) {
+    // Nativer Helfer: Fenster- und Eltern-Infos sind da, es läuft keine PowerShell mehr mit
+    assert.ok(procs.flat.some((p) => p.win === false) && procs.flat.every((p) => p.win !== null), 'Fenster-Info vom nativen Helfer');
+    assert.ok(procs.flat.some((p) => p.ppid > 0), 'Eltern-Prozesse vom nativen Helfer');
+    const caps = await ui.call('boost:caps');
+    assert.equal(caps.eco, true, 'Effizienzmodus verfügbar');
+    assert.equal(typeof caps.admin, 'boolean', 'Admin-Rechte erkennbar');
+    const snap2 = await until(async () => {
+      const s = (await ui.call('stats:get')).snap;
+      return s && s.netDown !== null && s.disks && s.disks.length ? s : null;
+    }, 20000, 'Netzwerk + Laufwerke vom nativen Helfer');
+    console.log(`✓ Nativer Helfer: Fenster/Eltern, Netzwerk ${snap2.netDown} B/s, ${snap2.disks.length} Laufwerk(e), Admin: ${caps.admin}`);
+  }
 
   // Symbol eines Programms
   // Mac: nur Apps mit lesbarer Symbol-Datei (manche haben nur eine binäre Info.plist → bewusst kein Symbol)
@@ -153,6 +168,14 @@ async function windowsChecks() {
     console.log('✓ Windows: Energieplan lesbar');
     assert.ok((await tw.trim([victim.pid])) === 1, 'Arbeitsspeicher freigeben');
     console.log('✓ Windows: Arbeitsspeicher freigegeben');
+    if (NATIVE) {
+      assert.deepEqual(await tw.eco([victim.pid]), [victim.pid], 'Effizienzmodus');
+      await tw.uneco([victim.pid]);
+      console.log('✓ Windows: Effizienzmodus an und wieder aus');
+      const services = await tw.listServices();
+      assert.ok(services.length > 10 && services.some((x) => /^wuauserv$|^Dnscache$/i.test(x.name)), 'Dienste-Liste');
+      console.log(`✓ Windows: ${services.length} laufende Dienste gelesen`);
+    }
   } finally {
     await tw.restoreAll();
     tw.close();
