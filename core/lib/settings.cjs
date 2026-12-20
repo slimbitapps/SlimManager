@@ -22,7 +22,7 @@ const DEFAULTS = {
     hotkey: true,
     games: [],
     exceptions: DEFAULT_EXCEPTIONS,
-    game: { raiseGame: true, lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], cores: true, power: true, trimRam: true, services: false, freezeApps: true },
+    game: { raiseGame: true, lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], cores: true, power: true, trimRam: true, services: false, level: 'strong' },
     focus: { lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], quiet: true, services: false },
   },
   overlay: { enabled: false, corner: 'tr', metrics: ['cpu', 'gpu', 'ram', 'netDown'], opacity: 0.85, scale: 1, hotkey: true },
@@ -70,8 +70,11 @@ function sanitize(d) {
   b.exceptions = names(b.exceptions);
   for (const m of ['game', 'focus']) {
     for (const k of ['freezeList', 'closeList']) b[m][k] = names(b[m][k]);
-    for (const [k, v] of Object.entries(b[m])) if (!Array.isArray(v)) b[m][k] = !!v;
+    for (const [k, v] of Object.entries(b[m])) if (!Array.isArray(v) && k !== 'level') b[m][k] = !!v;
+    delete b[m].freezeApps;
   }
+  b.game.level = ['standard', 'strong', 'extreme'].includes(b.game.level) ? b.game.level : 'strong';
+  delete b.focus.level;
   for (const k of ['cpuTemp', 'gpuTemp', 'ram']) {
     const n = Number(d.alerts[k]);
     d.alerts[k] = Number.isFinite(n) ? Math.min(110, Math.max(30, Math.round(n))) : DEFAULTS.alerts[k];

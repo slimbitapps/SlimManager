@@ -94,10 +94,16 @@ function planBoost(procs, { mode = 'game', targetApp = '', cfg = {}, exceptions 
     if (!other) continue;
     // Automatisch nur bekannter Ballast, und nur wenn die ganze App im Hintergrund läuft (kein Browser-Helfer o. Ä.)
     const ballast = cfg.freezeBg && appKind.get(p.app) === 'background' && BALLAST.test(`${p.name} ${p.app}`);
-    // Mac, nur Gaming: auch ruhende Apps einfrieren (der Mac hat weder Kern-Begrenzung noch Energieplan – das ist sein Ausgleich).
-    // Ausnahmen-Liste, Launcher, Terminal & Co. bleiben verschont.
-    const idle = idleApps && mode === 'game' && cfg.freezeApps === true && appKind.get(p.app) === 'app' && !NEVER_FREEZE.test(p.app);
-    const freeze = !launcher && !(skip && skip.has(p.pid)) && (inList(cfg.freezeList, p) || ballast || idle);
+    // Stufen (nur Gaming): Standard = nur bekannter Ballast · Stark = am Mac auch ruhende Apps einfrieren
+    // (der Mac hat weder Kern-Begrenzung noch Energieplan – das ist sein Ausgleich) · Extrem = auf jedem System alle
+    // anderen Apps UND Hintergrund-Programme (auch Kommandozeile, Downloads) einfrieren.
+    // Ausnahmen-Liste, Launcher, Terminal & Co. bleiben immer verschont.
+    const lvl = mode === 'game' ? cfg.level : 'standard';
+    const kind = appKind.get(p.app);
+    const safe = !NEVER_FREEZE.test(p.app);
+    const idle = safe && kind === 'app' && ((lvl === 'strong' && idleApps) || lvl === 'extreme');
+    const extremeBg = safe && kind === 'background' && lvl === 'extreme';
+    const freeze = !launcher && !(skip && skip.has(p.pid)) && (inList(cfg.freezeList, p) || ballast || idle || extremeBg);
     if (freeze) plan.freeze.push(p.pid);
     // Fokus: Du arbeitest gerade in deinen Apps → nur bekannten Hintergrund-Ballast bremsen, nie Apps oder ihre Helfer
     // (sonst ruckelt z. B. der Browser beim Scrollen). Gaming: alles außer dem Spiel tritt zurück.

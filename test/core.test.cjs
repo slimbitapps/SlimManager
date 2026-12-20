@@ -627,12 +627,14 @@ test('Mac-Gaming friert ruhende Apps ein, schont Ausnahmen, Terminal und Launche
     { pid: 115, name: 'steam', app: 'Steam', kind: 'app', prio: 'normal' },
     { pid: 116, name: 'node', app: 'node', kind: 'background', prio: 'normal' },
   ];
-  const plan = planBoost(list, { targetApp: 'Game', exceptions: ['Spotify'], idleApps: true, cfg: { ...GAME_CFG, freezeApps: true } });
+  const plan = planBoost(list, { targetApp: 'Game', exceptions: ['Spotify'], idleApps: true, cfg: { ...GAME_CFG, level: 'strong' } });
   assert.deepEqual(plan.freeze.sort((a, b) => a - b), [111, 112], 'Safari samt Helfer, sonst nichts');
-  const off = planBoost(list, { targetApp: 'Game', exceptions: ['Spotify'], idleApps: true, cfg: { ...GAME_CFG, freezeApps: false } });
+  const off = planBoost(list, { targetApp: 'Game', exceptions: ['Spotify'], idleApps: true, cfg: { ...GAME_CFG, level: 'standard' } });
   assert.deepEqual(off.freeze, []);
-  const win = planBoost(list, { targetApp: 'Game', exceptions: ['Spotify'], cfg: { ...GAME_CFG, freezeApps: true } });
-  assert.deepEqual(win.freeze, [], 'ohne Mac-Modus keine Wirkung');
+  const win = planBoost(list, { targetApp: 'Game', exceptions: ['Spotify'], cfg: { ...GAME_CFG, level: 'strong' } });
+  assert.deepEqual(win.freeze, [], 'Stark wirkt nur am Mac');
+  const ext = planBoost(list, { targetApp: 'Game', exceptions: ['Spotify'], cfg: { ...GAME_CFG, level: 'extreme' } });
+  assert.deepEqual(ext.freeze.sort((a, b) => a - b), [111, 112, 116], 'Extrem: auch Windows, auch Kommandozeile – aber nicht Terminal, Ausnahmen, Launcher');
 });
 
 test('Einzelnes Programm auftauen: bleibt aufgetaut, Boost läuft weiter', async () => {
@@ -656,4 +658,14 @@ test('Einzelnes Programm auftauen: bleibt aufgetaut, Boost läuft weiter', async
   assert.ok(b.active);
   await b.stop();
   assert.deepEqual(frozen, [], 'am Ende ist alles aufgetaut');
+});
+
+test('Stärke wird geprüft und Altlasten entfernt', () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sm-')), 's.json');
+  fs.writeFileSync(f, JSON.stringify({ boost: { game: { level: 'wild', freezeApps: true } } }));
+  assert.equal(new SettingsStore(f).data.boost.game.level, 'strong');
+  fs.writeFileSync(f, JSON.stringify({ boost: { game: { level: 'extreme' } } }));
+  const d = new SettingsStore(f).data.boost.game;
+  assert.equal(d.level, 'extreme');
+  assert.equal(d.freezeApps, undefined);
 });

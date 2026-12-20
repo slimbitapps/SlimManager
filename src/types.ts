@@ -39,7 +39,7 @@ export interface Settings {
     hotkey: boolean;
     games: string[];
     exceptions: string[];
-    game: { raiseGame: boolean; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; cores: boolean; power: boolean; trimRam: boolean; services: boolean; freezeApps: boolean };
+    game: { raiseGame: boolean; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; cores: boolean; power: boolean; trimRam: boolean; services: boolean; level: 'standard' | 'strong' | 'extreme' };
     focus: { lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; quiet: boolean; services: boolean };
   };
   overlay: OverlayCfg;
@@ -103,7 +103,7 @@ export interface Api {
   icon(path: string): Promise<string | null>;
   getBoost(): Promise<BoostState>;
   startBoost(app: string, mode?: BoostMode): Promise<Result>;
-  boostCaps(): Promise<{ freeze: boolean; cores: boolean; trim: boolean; power: boolean; services: boolean; freezeApps?: boolean }>;
+  boostCaps(): Promise<{ freeze: boolean; cores: boolean; trim: boolean; power: boolean; services: boolean }>;
   stopBoost(): Promise<Result>;
   getGame(): Promise<string | null>;
   setOverlay(on: boolean): Promise<void>;
