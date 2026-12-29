@@ -4,7 +4,7 @@
  * Einführung, Dashboard + Editor + Skins, Mini-Anzeige, Prozesse (Priorität, Beenden),
  * Boost (Gaming: Einfrieren + Ausnahmen + Wirkung, Fokus-Modus), Vollbild, Handy koppeln (QR + PIN + falsche PIN + Zustimmung), Steuern vom Handy, Einstellungen.
  * Die Handy-Seite läuft dabei in handygroßen Fenstern. Für die Prozesse werden harmlose
- * Test-Programme gestartet (eine Kopie von "sleep").
+ * Test-Programme gestartet (eine Kopie von "sleep"). Der Boost sieht nur diese (SM_TEST_DIR) – echte Programme bleiben unberührt.
  *
  *   npm run test:e2e [screenshot-ordner]
  *   E2E_LANG=en npm run test:e2e   (englische Screenshots)
@@ -73,7 +73,7 @@ function startCore(userData, lang) {
   const { spawn: sp } = require('node:child_process');
   const exe = process.env.SLIMMANAGER_CORE; // fertiges Kern-Programm testen (sonst node core/main.cjs)
   const p = sp(exe || process.execPath, exe ? [] : [path.join(ROOT, 'core', 'main.cjs')], {
-    env: { ...process.env, SLIMMANAGER_TEST: '1', SM_HOST: 'Gaming-PC', SM_USERDATA: userData, SM_PORT: '0', SM_DIST: path.join(ROOT, 'dist'), LANG: lang === 'de' ? 'de_DE.UTF-8' : 'en_US.UTF-8' },
+    env: { ...process.env, SLIMMANAGER_TEST: '1', SM_TEST_DIR: path.basename(dummyDir), SM_HOST: 'Gaming-PC', SM_USERDATA: userData, SM_PORT: '0', SM_DIST: path.join(ROOT, 'dist'), LANG: lang === 'de' ? 'de_DE.UTF-8' : 'en_US.UTF-8' },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   const msgs = [];
@@ -323,6 +323,11 @@ function coreClient(port, token) {
     await win.fill('[data-testid="freezelist"] input', 'PopupHelper');
     await win.press('[data-testid="freezelist"] input', 'Enter');
     await win.waitForSelector('[data-testid="freezelist"] .name-chip:has-text("PopupHelper")');
+    // Stufen: wählbar, werden gespeichert
+    for (const l of ['extreme', 'standard', 'high']) {
+      await win.click(`[data-testid="level-${l}"]`);
+      await win.waitForSelector(`[data-testid="level-${l}"][aria-checked="true"]`);
+    }
     await win.selectOption('[data-testid="boost-pick"]', 'NeonRacer');
     await shot(win, '30-boost');
     await win.click('[data-testid="boost-start"]');
@@ -336,6 +341,22 @@ function coreClient(port, token) {
     if (process.platform === 'win32') await waitFor(() => prioOf(d2) < 0, 5000, 'Spiel hochgestuft');
     await win.waitForSelector('[data-testid="effect-measure"]', { timeout: 15000 });
     await shot(win, '31-boost-active');
+    if (process.platform !== 'win32') {
+      // Liste „Eingeschränkt“ zeigt den Helfer; in der Prozessliste lässt er sich auftauen, der Boost läuft weiter
+      await win.waitForSelector('[data-testid="aff-row"]:has-text("PopupHelper")');
+      assert.equal(await win.locator('[data-testid="aff-row"]:has-text("HeadsetHub")').count(), 0, 'Ausnahme nicht in der Liste');
+      await win.click('[data-testid="nav-processes"]');
+      await win.fill('[data-testid="procs-search"]', 'PopupHelper');
+      await win.waitForSelector('[data-testid="proc-row"][data-name="PopupHelper"] [data-testid="frozen-badge"]', { timeout: 10000 });
+      await shot(win, '31b-procs-frozen');
+      await win.click('[data-testid="proc-row"][data-name="PopupHelper"] [data-testid="thaw-btn"]');
+      await waitFor(() => !stopped(d3), 5000, 'in der Prozessliste aufgetaut');
+      await win.waitForSelector('[data-testid="frozen-badge"]', { state: 'detached', timeout: 10000 });
+      assert.equal(((await st()).boost).active, true, 'Boost läuft nach dem Auftauen weiter');
+      await win.fill('[data-testid="procs-search"]', '');
+      await win.click('[data-testid="nav-boost"]');
+      assert.equal(await win.locator('[data-testid="aff-row"]:has-text("PopupHelper")').count(), 0, 'freigegeben → nicht mehr in der Liste');
+    }
     await win.click('[data-testid="boost-stop"]');
     if (process.platform !== 'win32') await waitFor(() => !stopped(d3), 5000, 'Helfer aufgetaut');
     assert.equal(((await st()).boost).active, false);
@@ -344,6 +365,7 @@ function coreClient(port, token) {
     await win.click('[data-testid="mode-focus"]');
     await win.fill('[data-testid="freezelist"] input', 'PopupHelper');
     await win.press('[data-testid="freezelist"] input', 'Enter');
+    await win.click('[data-testid="level-extreme"]');
     await shot(win, '32-focus');
     await win.click('[data-testid="boost-start"]');
     await win.waitForSelector('[data-testid="boost-status"]');
@@ -351,6 +373,10 @@ function coreClient(port, token) {
     if (process.platform !== 'win32') await waitFor(() => stopped(d3), 5000, 'Fokus: Helfer eingefroren');
     await sleep(1500);
     await shot(win, '33-focus-active');
+    if (process.platform !== 'win32') {
+      await win.click('[data-testid="aff-row"]:has-text("PopupHelper") [data-testid="aff-release"]');
+      await waitFor(() => !stopped(d3), 5000, 'über „Freigeben“ aufgetaut');
+    }
     await win.click('[data-testid="boost-stop"]');
     if (process.platform !== 'win32') await waitFor(() => !stopped(d3), 5000, 'Fokus: aufgetaut');
     await win.click('[data-testid="mode-game"]');

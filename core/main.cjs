@@ -358,7 +358,13 @@ function selfPids() {
   return [process.pid, process.ppid, ...monitor.childPids(), tweaks.helper?.pid, tweaks.watchdog?.pid].filter(Boolean);
 }
 
+/** Klick-Test: Boost sieht nur die Test-Programme aus diesem Ordner – echte Programme werden nie eingefroren oder gebremst */
+const testDir = isTest ? process.env.SM_TEST_DIR || '' : '';
+const testPids = new Set();
+const boostable = (flat) => (testDir ? flat.filter((p) => testPids.has(p.pid)) : flat);
+
 function onProcs(list) {
+  if (testDir) for (const p of list) if (String(p.path).includes(testDir)) testPids.add(Number(p.pid));
   const flat = normalize(list, { cores: monitor.static?.cores || os.cpus().length, selfPids: selfPids(), games: settings.data.boost.games });
   const frozen = boost.frozenPids();
   if (frozen.size) for (const p of flat) p.frozen = frozen.has(p.pid);
@@ -366,7 +372,7 @@ function onProcs(list) {
   procCache = { flat, groups, at: Date.now() };
   if (rendererWants() && winVisible()) send('procs', procCache);
   if (server && server.subscribers('procs')) server.broadcast({ t: 'procs', p: phoneGroups(groups) }, 'procs');
-  boost.follow(flat);
+  boost.follow(boostable(flat));
   autoBoost(groups);
   checkHogs(groups);
   const game = detectGame(groups);
@@ -411,15 +417,23 @@ function killPid(pid) {
   setTimeout(() => monitor.procTick(true), 400);
   return { ok: r.ok > 0, error: r.error };
 }
-/** Eingefrorene Programme einzeln wieder auftauen (Windows und Mac) */
-async function thawPids(pids) {
-  const n = await boost.unfreezePids(pids);
-  setTimeout(() => monitor.procTick(true), 300);
-  return { ok: n > 0, error: n ? undefined : 'not-frozen' };
+/** Eingefrorenes während des Boosts wieder laufen lassen: einzelner Prozess … */
+async function thawPid(pid) {
+  return thawed((await boost.unfreezePids([pid])) > 0);
 }
-function thawGroup(id) {
+/** … oder die ganze App – wie „Freigeben“ im Boost: auch ihre neuen Prozesse bleiben in Ruhe */
+async function thawGroup(id) {
   const g = findGroup(id);
-  return g ? thawPids(g.pids) : { ok: false, error: 'gone' };
+  if (!g) return { ok: false, error: 'gone' };
+  const frozen = boost.frozenPids();
+  const apps = new Set(procCache.flat.filter((p) => g.pids.includes(p.pid) && frozen.has(p.pid)).map((p) => p.app || p.name));
+  let ok = false;
+  for (const app of apps) ok = (await boost.release(app)) || ok;
+  return thawed(ok);
+}
+function thawed(ok) {
+  if (ok) setTimeout(() => monitor.procTick(true), 300);
+  return { ok, error: ok ? undefined : 'not-frozen' };
 }
 function prioPids(pids, level) {
   if (!LEVELS.includes(level)) return { ok: false, error: 'bad-level' };
@@ -452,7 +466,7 @@ async function startBoost(appName, auto, mode = settings.data.boost.mode) {
   await monitor.procTick(true);
   const before = backgroundLoad(appName);
   const b = settings.data.boost;
-  const st = await boost.start(procCache.flat, { mode, targetApp: mode === 'game' ? appName : '', cfg: b[mode], exceptions: b.exceptions, auto });
+  const st = await boost.start(boostable(procCache.flat), { mode, targetApp: mode === 'game' ? appName : '', cfg: b[mode], exceptions: b.exceptions, auto });
   updateProcWanted();
   const startedAt = st.startedAt;
   setTimeout(async () => {
@@ -674,12 +688,14 @@ const RPC = {
   'procs:prio': (id, level) => prioGroup(String(id), String(level)),
   'procs:prioPid': (pid, level) => prioPids([Number(pid)], String(level)),
   'procs:unfreeze': (id) => thawGroup(String(id)),
-  'procs:unfreezePid': (pid) => thawPids([Number(pid)]),
+  'procs:unfreezePid': (pid) => thawPid(Number(pid)),
   'procs:reveal': (p) => reveal(p),
   'icon:get': (p) => appIcon(p, { dir: USERDATA, winSampler: monitor.ws }),
   'boost:get': () => boost.state(),
   'boost:start': (appName, mode) => startBoost(String(appName || ''), false, mode),
-  'boost:caps': () => tweaks.caps(),
+  'boost:caps': async () => ({ ...tweaks.caps(), admin: await tweaks.isAdmin() }),
+  /** Eine eingeschränkte App während des Boosts wieder freigeben */
+  'boost:release': (app) => boost.release(String(app || '')),
   'boost:stop': () => stopBoost(),
   'game:get': () => detectGame(procCache.groups),
   'overlay:set': (on) => setOverlay(!!on),
