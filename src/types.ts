@@ -1,4 +1,4 @@
-import type { BoostState, History, Look, MetricId, Proc, ProcGroup, Stats, SysInfo, Widget, Level, BoostMode } from './shared/types';
+import type { BoostState, History, Look, MetricId, Proc, ProcGroup, Stats, SysInfo, Widget, Level, BoostMode, BoostLevel } from './shared/types';
 export type * from './shared/types';
 
 export type Lang = 'de' | 'en';
@@ -39,12 +39,12 @@ export interface Settings {
     hotkey: boolean;
     games: string[];
     exceptions: string[];
-    game: { raiseGame: boolean; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; cores: boolean; power: boolean; trimRam: boolean; services: boolean; level: 'standard' | 'strong' | 'extreme' };
-    focus: { lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; quiet: boolean; services: boolean };
+    game: { level: BoostLevel; raiseGame: boolean; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; cores: boolean; power: boolean; trimRam: boolean; services: boolean };
+    focus: { level: BoostLevel; lowerOthers: boolean; freezeBg: boolean; freezeList: string[]; closeList: string[]; quiet: boolean; services: boolean };
   };
   overlay: OverlayCfg;
   alerts: { enabled: boolean; cpuTemp: number; gpuTemp: number; ram: number; hogs: boolean };
-  app: { closeToTray: boolean; gpu: boolean; rate: number; liveInGame: boolean; autostart: boolean };
+  app: { closeToTray: boolean; gpu: boolean; rate: number; liveInGame: boolean; autostart: boolean; updateCheck: boolean };
   devices: Device[];
 }
 
@@ -86,6 +86,30 @@ export interface Result {
   error?: string;
 }
 
+export interface BoostCaps {
+  freeze: boolean;
+  cores: boolean;
+  trim: boolean;
+  power: boolean;
+  services: boolean;
+  /** Effizienzmodus (Windows mit nativem Helfer) */
+  eco?: boolean;
+  levels?: boolean;
+  admin?: boolean | null;
+}
+
+/** Ergebnis der Update-Prüfung (core/lib/updates.cjs) */
+export interface UpdateInfo {
+  /** Hat die letzte Prüfung geklappt? */
+  ok: boolean;
+  available: boolean;
+  current: string;
+  latest: string | null;
+  url: string;
+  /** "Später" gewählt – nur noch der kleine Hinweis in der Seitenleiste */
+  dismissed: boolean;
+}
+
 export interface Api {
   getSettings(): Promise<Settings>;
   setSettings(p: Partial<Settings> | Record<string, unknown>): Promise<Settings>;
@@ -103,8 +127,12 @@ export interface Api {
   icon(path: string): Promise<string | null>;
   getBoost(): Promise<BoostState>;
   startBoost(app: string, mode?: BoostMode): Promise<Result>;
-  boostCaps(): Promise<{ freeze: boolean; cores: boolean; trim: boolean; power: boolean; services: boolean }>;
+  boostCaps(): Promise<BoostCaps>;
   stopBoost(): Promise<Result>;
+  /** Eine eingeschränkte App während des Boosts wieder freigeben */
+  releaseBoost(app: string): Promise<boolean>;
+  /** SlimManager mit Administrator-Rechten neu starten (Windows) */
+  relaunchAdmin(): Promise<boolean>;
   getGame(): Promise<string | null>;
   setOverlay(on: boolean): Promise<void>;
   overlaySize(w: number, h: number): Promise<void>;
@@ -126,6 +154,8 @@ export interface Api {
   setTheme(theme: string): Promise<void>;
   log(...a: unknown[]): Promise<void>;
   relaunch(): Promise<void>;
+  checkUpdate(force?: boolean): Promise<UpdateInfo>;
+  updateLater(): Promise<UpdateInfo>;
   selfUsage(): Promise<{ cpu: number; mem: number; gpu: boolean }>;
   displays(): Promise<{ id: string; label: string; primary: boolean; current: boolean; w: number; h: number }[]>;
   setFullscreen(on: boolean, displayId?: string): Promise<boolean>;

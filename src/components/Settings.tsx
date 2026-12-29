@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { t, LANGS, type TKey } from '../i18n';
-import { useStore, updateSettings, updatePrefs, closeDialog, showIntroAgain, setView } from '../store';
+import { useStore, updateSettings, updatePrefs, closeDialog, showIntroAgain, setView, checkUpdate } from '../store';
 import type { AppInfo, Lang, Prefs, MetricId, OverlayCfg } from '../types';
 import { Group, Logo, Row, Seg, Switch } from './ui';
 import { LookPanel } from './DashboardView';
@@ -89,6 +89,7 @@ function GeneralTab() {
   const p = useStore((s) => s.settings.prefs);
   const tray = useStore((s) => s.settings.app.closeToTray);
   const autostart = useStore((s) => s.settings.app.autostart);
+  const updates = useStore((s) => s.settings.app.updateCheck);
   return (
     <>
       <Head title="settings.general" sub="settings.general.sub" />
@@ -128,6 +129,12 @@ function GeneralTab() {
         </Row>
         <Row label={t('set.tray')} desc={t('set.tray.desc')}>
           <Switch on={tray} onChange={(closeToTray) => updateSettings({ app: { closeToTray } })} />
+        </Row>
+        <Row label={t('set.updates')} desc={t('set.updates.desc')}>
+          <Switch on={updates} onChange={async (updateCheck) => {
+              await updateSettings({ app: { updateCheck } });
+              if (updateCheck) await checkUpdate();
+            }} testId="update-check" />
         </Row>
       </Group>
       <Group label={t('set.perf')}>
@@ -289,6 +296,37 @@ function HelpTab() {
   );
 }
 
+/** Neueste Version? – mit "Jetzt prüfen" bzw. "Herunterladen" */
+function UpdateRow() {
+  const u = useStore((s) => s.update);
+  const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const text = busy ? t('update.checking') : u?.available ? t('update.title', { v: u.latest || '' }) : u?.ok ? t('update.none') : asked ? t('update.failed') : t('update.unknown');
+  return (
+    <Row label={t('update.row')} desc={text}>
+      {u?.available ? (
+        <button className="btn primary sm" onClick={() => window.api.openExternal(u.url)}>
+          {t('update.get')}
+        </button>
+      ) : (
+        <button
+          className="btn sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await checkUpdate(true);
+            setAsked(true);
+            setBusy(false);
+          }}
+          data-testid="update-now"
+        >
+          {t('update.check')}
+        </button>
+      )}
+    </Row>
+  );
+}
+
 function AboutTab() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   useEffect(() => {
@@ -305,6 +343,7 @@ function AboutTab() {
         </div>
       </div>
       <Group>
+        <UpdateRow />
         <Row label={t('about.privacy.title')} desc={t('about.privacy')}>
           <IconLock size={18} className="faint" />
         </Row>

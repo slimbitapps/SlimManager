@@ -57,6 +57,25 @@ kein Konto, keine Werbung, alles lokal.
 - Noch offen: Mini-Anzeige/Taskleiste/Tastenkürzel unter Windows von Hand prüfen; Portable-ZIP braucht WebView2
   (bei Windows 11 immer da, bei Windows 10 fast immer – der Installer lädt es sonst nach)
 
+## Version 1.1 – Fokus/Boost-Stufen & sparsamer Windows-Helfer
+
+- Stufen Standard / Hoch / Extrem für Gaming und Fokus (boost.cjs): Hoch friert allen Hintergrund ohne Fenster ein
+  (außer Benutztem, Treibern, VPN, Virenschutz), Extrem auch Windows-Extras, fremde Dienste und beim Zocken offene Apps
+- Windows: Effizienzmodus (EcoQoS) für Hintergrund, höchste Dienstgüte fürs Spiel, Fenster-Erkennung (App vs. Hintergrund),
+  Dienste je Stufe – werden angehalten gehalten und danach wieder gestartet; Turbo aus im Fokus nur auf Wunsch
+- Mac: „Hoch“ (dort Standard-Einstellung) pausiert beim Zocken auch offene Apps – Ausgleich für fehlenden Energieplan und
+  fehlende Kern-Begrenzung. Terminal, Xcode, Aktivitätsanzeige & Co. werden nie automatisch eingefroren
+- Gaming „Extrem“ (Windows + Mac): alles außer dem Spiel, auch Downloads und Kommandozeile. Weiter läuft nur, was zum Spiel,
+  zu Launchern, zu „Nie anfassen“ oder zu Treibern gehört
+- Prozessliste: eingefrorene Programme sind markiert und lassen sich einzeln auftauen, der Boost läuft weiter
+- Klick-Test: Der Boost sieht nur die Test-Programme (SM_TEST_DIR) – echte Programme auf dem Rechner bleiben unberührt
+- Liste „Eingeschränkt“ mit „Freigeben“ pro App; Hinweis + „Als Administrator neu starten“, wenn Rechte fehlen
+- Update-Hinweis beim Öffnen (core/lib/updates.cjs): vergleicht mit dem neuesten GitHub-Release, abschaltbar. Wirkt ab 1.1 –
+  die 1.0 kennt die Prüfung noch nicht. Jede Veröffentlichung braucht deshalb eine neue Versionsnummer (package.json, Cargo.toml)
+- Nativer Helfer (src-tauri/src/helper.rs, `SlimManager.exe --slim-helper`) ersetzt alle PowerShell-Helfer und netstat
+  → Windows-Grundlast deutlich kleiner; Kern mit kleinerem JavaScript-Speicher, misst ohne Zuschauer nur alle 10 s
+- Nächster großer Schritt für Größe/RAM: Kern von Node.js nach Rust portieren (Node-Laufzeit = ~110 MB der App)
+
 ## Noch auf echtem Windows zu prüfen (konnte am Mac nicht getestet werden)
 
 - Einfrieren/Auftauen, RAM freigeben und Energieplan lesen prüft jetzt der Rauchtest in GitHub Actions automatisch

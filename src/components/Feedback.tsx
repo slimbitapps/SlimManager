@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { t, getLang } from '../i18n';
-import { useStore, clearSummary } from '../store';
+import { useStore, clearSummary, updateLater } from '../store';
 import { duration, pct, temp } from '../shared/format';
 import { Dialog } from './ui';
-import { IconBolt } from '../icons';
+import { IconBolt, IconDownload } from '../icons';
 
 /** Kurze Meldungen unten rechts */
 export function Toasts() {
@@ -15,6 +15,39 @@ export function Toasts() {
           {x.text}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Karte beim Öffnen: Es gibt eine neue Version */
+export function UpdateCard() {
+  const u = useStore((s) => s.update);
+  const on = useStore((s) => s.settings.app.updateCheck);
+  if (!u?.available || u.dismissed || !on) return null;
+  return (
+    <div className="update-card" role="status" data-testid="update-card">
+      <div className="update-ic">
+        <IconDownload size={20} />
+      </div>
+      <div className="grow">
+        <b>{t('update.title', { v: u.latest || '' })}</b>
+        <p className="small muted">{t('update.text', { v: u.current })}</p>
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            className="btn primary sm"
+            onClick={() => {
+              void window.api.openExternal(u.url);
+              void updateLater();
+            }}
+            data-testid="update-get"
+          >
+            {t('update.get')}
+          </button>
+          <button className="btn ghost sm" onClick={() => void updateLater()} data-testid="update-later">
+            {t('update.later')}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

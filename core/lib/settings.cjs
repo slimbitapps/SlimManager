@@ -3,10 +3,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { cleanLayout, cleanLook, cleanOverlay } = require('./layout.cjs');
-const { DEFAULT_EXCEPTIONS } = require('./boost.cjs');
+const { DEFAULT_EXCEPTIONS, LEVELS } = require('./boost.cjs');
+
+// Mac: ohne Admin-Rechte gibt es weder Energieplan noch Kern-Begrenzung – dafür pausiert "Hoch" beim Zocken ruhende Apps.
+// Windows: "Hoch" hält auch Dienste an und fragt nach Admin-Rechten – das soll man selbst wählen.
+const gameLevel = (platform = process.platform) => (platform === 'darwin' ? 'high' : 'standard');
 
 const DEFAULTS = {
-  version: 2,
+  version: 3,
   onboarded: false,
   prefs: { lang: '', theme: 'system', mode: 'simple' },
   // Aussehen des Dashboards (Skin, Hintergrund, Farben …)
@@ -22,15 +26,17 @@ const DEFAULTS = {
     hotkey: true,
     games: [],
     exceptions: DEFAULT_EXCEPTIONS,
-    game: { raiseGame: true, lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], cores: true, power: true, trimRam: true, services: false, level: 'strong' },
-    focus: { lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], quiet: true, services: false },
+    // level: wie stark eingeschränkt wird – 'standard' | 'high' | 'extreme' (siehe boost.cjs)
+    game: { level: gameLevel(), raiseGame: true, lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], cores: true, power: true, trimRam: true, services: false },
+    // quiet = Turbo aus: leiser, aber langsamer – deshalb nur auf Wunsch (Fokus soll volle Leistung behalten)
+    focus: { level: 'standard', lowerOthers: true, freezeBg: true, freezeList: [], closeList: [], quiet: false, services: false },
   },
   overlay: { enabled: false, corner: 'tr', metrics: ['cpu', 'gpu', 'ram', 'netDown'], opacity: 0.85, scale: 1, hotkey: true },
   // hogs: Warnung, wenn eine App lange viel CPU frisst
   alerts: { enabled: false, cpuTemp: 90, gpuTemp: 85, ram: 92, hogs: true },
   // gpu: false = SlimManager benutzt die Grafikkarte nicht (die gehört dem Spiel)
   // rate: Aktualisierung in ms, solange man hinschaut · liveInGame: auch beim Zocken flüssig (kostet etwas Leistung)
-  app: { closeToTray: false, gpu: false, rate: 1000, liveInGame: false, autostart: false },
+  app: { closeToTray: false, gpu: false, rate: 1000, liveInGame: false, autostart: false, updateCheck: true },
   devices: [],
   window: {},
 };
@@ -70,11 +76,10 @@ function sanitize(d) {
   b.exceptions = names(b.exceptions);
   for (const m of ['game', 'focus']) {
     for (const k of ['freezeList', 'closeList']) b[m][k] = names(b[m][k]);
-    for (const [k, v] of Object.entries(b[m])) if (!Array.isArray(v) && k !== 'level') b[m][k] = !!v;
+    for (const [k, v] of Object.entries(b[m])) if (k !== 'level' && !Array.isArray(v)) b[m][k] = !!v;
+    b[m].level = LEVELS.includes(b[m].level) ? b[m].level : DEFAULTS.boost[m].level; // unbekannt (z. B. "strong" aus einer Testversion) → Standard dieses Systems
     delete b[m].freezeApps;
   }
-  b.game.level = ['standard', 'strong', 'extreme'].includes(b.game.level) ? b.game.level : 'strong';
-  delete b.focus.level;
   for (const k of ['cpuTemp', 'gpuTemp', 'ram']) {
     const n = Number(d.alerts[k]);
     d.alerts[k] = Number.isFinite(n) ? Math.min(110, Math.max(30, Math.round(n))) : DEFAULTS.alerts[k];
@@ -82,6 +87,7 @@ function sanitize(d) {
   d.app.rate = [250, 500, 1000].includes(Number(d.app.rate)) ? Number(d.app.rate) : 1000;
   d.app.liveInGame = !!d.app.liveInGame;
   d.app.gpu = !!d.app.gpu;
+  d.app.updateCheck = d.app.updateCheck !== false;
   const port = Number(d.network.port);
   d.network.port = Number.isInteger(port) && port >= 0 && port <= 65535 ? port : DEFAULTS.network.port;
   return d;
@@ -92,6 +98,8 @@ function migrate(raw) {
   if (!raw || typeof raw !== 'object') return raw;
   // Version 2: Zähl-Animation kostet am Mac ~10 % CPU → standardmäßig aus (wer will, schaltet sie wieder ein)
   if ((raw.version || 1) < 2 && raw.look) raw.look.anim = false;
+  // Version 3: Fokus drosselt die Leistung nicht mehr von selbst (leise wird es durch den ruhigen Hintergrund)
+  if ((raw.version || 1) < 3 && raw.boost?.focus) raw.boost.focus.quiet = false;
   raw.version = DEFAULTS.version;
   return raw;
 }

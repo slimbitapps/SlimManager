@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { RemoteInfo, Settings, Prefs, Lang, ProcData, Stats, History, SysInfo, BoostState, BoostSummary } from './types';
+import type { RemoteInfo, Settings, Prefs, Lang, ProcData, Stats, History, SysInfo, BoostState, BoostSummary, UpdateInfo } from './types';
 import { setLang, t, type TKey } from './i18n';
 
 export type View = 'dashboard' | 'processes' | 'boost' | 'phone';
@@ -22,6 +22,8 @@ interface State {
   sys: SysInfo | null;
   boost: BoostState;
   summary: BoostSummary | null;
+  /** Neue Version verfügbar? (null = noch nicht geprüft) */
+  update: UpdateInfo | null;
   game: string | null;
   procs: ProcData | null;
   image: string | null;
@@ -48,6 +50,7 @@ export const useStore = create<State>(() => ({
   sys: null,
   boost: { active: false },
   summary: null,
+  update: null,
   game: null,
   procs: null,
   image: null,
@@ -109,6 +112,8 @@ export async function init() {
   document.documentElement.classList.add('platform-' + window.api.platform);
   set({ ready: true, settings, info, approvals, stats: st.snap, history: st.history, lively: st.lively, sys, boost, game, image });
   window.api.on('lively', (lively: boolean) => set({ lively }));
+  // Bei jedem Öffnen: gibt es eine neue Version? Kurz danach, damit das Öffnen selbst nicht wartet
+  setTimeout(() => void checkUpdate(), 1200);
 
   window.api.on('remote:update', (info: RemoteInfo) => set({ info }));
   window.api.on('stats', async (s: Stats) => {
@@ -197,6 +202,16 @@ export function editPhoneLayout() {
 }
 export function setImage(image: string | null) {
   set({ image });
+}
+/** Nach einer neuen Version fragen (force = Knopf "Jetzt prüfen") */
+export async function checkUpdate(force = false) {
+  const update = await window.api.checkUpdate(force).catch(() => null);
+  if (update) set({ update });
+  return update;
+}
+/** "Später": Karte weg, der kleine Hinweis in der Seitenleiste bleibt */
+export async function updateLater() {
+  set({ update: await window.api.updateLater() });
 }
 export function clearSummary() {
   set({ summary: null });
