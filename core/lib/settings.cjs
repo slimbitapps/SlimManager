@@ -36,7 +36,7 @@ const DEFAULTS = {
   alerts: { enabled: false, cpuTemp: 90, gpuTemp: 85, ram: 92, hogs: true },
   // gpu: false = SlimManager benutzt die Grafikkarte nicht (die gehört dem Spiel)
   // rate: Aktualisierung in ms, solange man hinschaut · liveInGame: auch beim Zocken flüssig (kostet etwas Leistung)
-  app: { closeToTray: false, gpu: false, rate: 1000, liveInGame: false, autostart: false },
+  app: { closeToTray: false, gpu: false, rate: 1000, liveInGame: false, autostart: false, updateCheck: true },
   devices: [],
   window: {},
 };
@@ -87,6 +87,7 @@ function sanitize(d) {
   d.app.rate = [250, 500, 1000].includes(Number(d.app.rate)) ? Number(d.app.rate) : 1000;
   d.app.liveInGame = !!d.app.liveInGame;
   d.app.gpu = !!d.app.gpu;
+  d.app.updateCheck = d.app.updateCheck !== false;
   const port = Number(d.network.port);
   d.network.port = Number.isInteger(port) && port >= 0 && port <= 65535 ? port : DEFAULTS.network.port;
   return d;

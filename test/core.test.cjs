@@ -961,3 +961,52 @@ test('Beenden: erst auftauen, Dienste zuletzt', async () => {
   const ops = tw.log.map((x) => x[0]);
   assert.ok(ops.indexOf('unfreeze') < ops.indexOf('unpower') && ops.indexOf('unpower') < ops.indexOf('unservices'), ops.join(','));
 });
+
+// ------------------------------------------------------------------ Updates
+test('Updates: Versionen richtig vergleichen, passender Download', () => {
+  const { isNewer, downloadUrl } = require('../core/lib/updates.cjs');
+  assert.ok(isNewer('v1.1.0', '1.0.0') && isNewer('1.10.0', '1.9.9') && isNewer('2.0', '1.9.0'));
+  for (const v of ['1.1.0', '1.0.9', '1.2.0-beta', 'quatsch', '', null]) assert.ok(!isNewer(v, '1.1.0'), String(v));
+  assert.match(downloadUrl('win32', 'x64'), /latest\/download\/SlimManager-Setup\.exe$/);
+  assert.match(downloadUrl('darwin', 'arm64'), /SlimManager-Mac\.dmg$/);
+  assert.match(downloadUrl('darwin', 'x64'), /SlimManager-Mac-Intel\.dmg$/);
+});
+
+test('Updates: höchstens alle 6 Stunden, ohne Internet still, "Später" gilt für diese Version', async () => {
+  const { Updates } = require('../core/lib/updates.cjs');
+  let now = 1e12;
+  let answer = null;
+  let asked = 0;
+  const u = new Updates({ version: '1.1.0', latest: async () => (asked++, answer), now: () => now, url: 'https://x/y' });
+  assert.deepEqual(await u.check(), { ok: false, available: false, current: '1.1.0', latest: null, url: '', dismissed: false });
+  await u.check();
+  assert.equal(asked, 1, 'nach einem Fehlschlag nicht sofort wieder');
+  now += 6 * 60_000;
+  answer = '1.2.0';
+  assert.equal((await u.check()).available, true);
+  await u.check();
+  assert.equal(asked, 2);
+  assert.equal(u.dismiss().dismissed, true);
+  now += 7 * 3600_000;
+  answer = '1.3.0';
+  const s = await u.check();
+  assert.equal(s.latest, '1.3.0');
+  assert.equal(s.dismissed, false, 'noch neuere Version meldet sich wieder');
+  answer = null;
+  const offline = await u.check(true);
+  assert.equal(offline.ok, false);
+  assert.equal(offline.available, true, 'bekanntes Update bleibt bekannt');
+});
+
+test('Updates: liest die Version aus der Weiterleitung von GitHub', async () => {
+  const { fetchLatest } = require('../core/lib/updates.cjs');
+  let location = 'https://github.com/a/b/releases/tag/v1.4.0';
+  const srv = require('node:http').createServer((q, r) => r.writeHead(302, { location }).end());
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${srv.address().port}/latest`;
+  assert.equal(await fetchLatest(url), '1.4.0');
+  location = 'https://github.com/login';
+  assert.equal(await fetchLatest(url), null);
+  await new Promise((r) => srv.close(r));
+  assert.equal(await fetchLatest(url), null, 'nicht erreichbar');
+});

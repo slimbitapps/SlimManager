@@ -68,12 +68,17 @@ setTimeout(() => {
   process.exit(2);
 }, 8 * 60_000).unref();
 
+/** Nachgebautes "neuestes Release" bei GitHub – erst die eigene Version, später eine neuere */
+let releaseTag = 'v' + require('../../package.json').version;
+let updateUrl = '';
+const releases = require('node:http').createServer((_q, r) => r.writeHead(302, { location: 'https://github.com/x/y/releases/tag/' + releaseTag }).end());
+
 /** Den echten Kern starten (wie die Tauri-Hülle es tut) und seine Meldungen an die Hülle mitlesen */
 function startCore(userData, lang) {
   const { spawn: sp } = require('node:child_process');
   const exe = process.env.SLIMMANAGER_CORE; // fertiges Kern-Programm testen (sonst node core/main.cjs)
   const p = sp(exe || process.execPath, exe ? [] : [path.join(ROOT, 'core', 'main.cjs')], {
-    env: { ...process.env, SLIMMANAGER_TEST: '1', SM_TEST_DIR: path.basename(dummyDir), SM_HOST: 'Gaming-PC', SM_USERDATA: userData, SM_PORT: '0', SM_DIST: path.join(ROOT, 'dist'), LANG: lang === 'de' ? 'de_DE.UTF-8' : 'en_US.UTF-8' },
+    env: { ...process.env, SLIMMANAGER_TEST: '1', SM_UPDATE_URL: updateUrl, SM_TEST_DIR: path.basename(dummyDir), SM_HOST: 'Gaming-PC', SM_USERDATA: userData, SM_PORT: '0', SM_DIST: path.join(ROOT, 'dist'), LANG: lang === 'de' ? 'de_DE.UTF-8' : 'en_US.UTF-8' },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   const msgs = [];
@@ -119,6 +124,9 @@ function coreClient(port, token) {
 (async () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'slimmanager-e2e-'));
   const lang = process.env.E2E_LANG || 'de';
+  await new Promise((r) => releases.listen(0, '127.0.0.1', r));
+  releases.unref();
+  updateUrl = `http://127.0.0.1:${releases.address().port}/releases/latest`;
   const core = startCore(userData, lang);
   await waitFor(() => core.msgs.some((m) => m.t === 'ready'), 15000, 'Kern bereit');
   const ready = core.msgs.find((m) => m.t === 'ready');
@@ -506,7 +514,23 @@ function coreClient(port, token) {
     await win.click('[data-testid="settings-about"]');
     await win.waitForSelector('[data-testid="website-link"]');
     await shot(win, '62-settings-about');
+
+    // ---------------------------------------------------------------- Neue Version
+    assert.equal(await win.locator('[data-testid="update-pill"]').count(), 0, 'neueste Version → kein Hinweis');
+    releaseTag = 'v99.1.0';
+    await win.click('[data-testid="update-now"]');
+    await win.waitForSelector('[data-testid="update-pill"]', { timeout: 5000 });
     await win.keyboard.press('Escape');
+    // Fenster neu öffnen → Karte erscheint von selbst; "Später" lässt nur den kleinen Hinweis stehen
+    await win.reload();
+    await win.waitForSelector('[data-testid="update-card"]:has-text("99.1.0")', { timeout: 10000 });
+    await shot(win, '63-update');
+    await win.click('[data-testid="update-later"]');
+    await win.waitForSelector('[data-testid="update-card"]', { state: 'detached' });
+    await win.waitForSelector('[data-testid="update-pill"]');
+    await win.reload();
+    await win.waitForSelector('[data-testid="update-pill"]', { timeout: 10000 });
+    assert.equal(await win.locator('[data-testid="update-card"]').count(), 0, '"Später" gilt, bis SlimManager neu startet');
 
     assert.deepEqual(errors, [], 'Keine Fehler in der Konsole');
     console.log('✓ E2E-Test bestanden – Screenshots in', SHOTS);

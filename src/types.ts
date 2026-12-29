@@ -44,7 +44,7 @@ export interface Settings {
   };
   overlay: OverlayCfg;
   alerts: { enabled: boolean; cpuTemp: number; gpuTemp: number; ram: number; hogs: boolean };
-  app: { closeToTray: boolean; gpu: boolean; rate: number; liveInGame: boolean; autostart: boolean };
+  app: { closeToTray: boolean; gpu: boolean; rate: number; liveInGame: boolean; autostart: boolean; updateCheck: boolean };
   devices: Device[];
 }
 
@@ -98,6 +98,18 @@ export interface BoostCaps {
   admin?: boolean | null;
 }
 
+/** Ergebnis der Update-Prüfung (core/lib/updates.cjs) */
+export interface UpdateInfo {
+  /** Hat die letzte Prüfung geklappt? */
+  ok: boolean;
+  available: boolean;
+  current: string;
+  latest: string | null;
+  url: string;
+  /** "Später" gewählt – nur noch der kleine Hinweis in der Seitenleiste */
+  dismissed: boolean;
+}
+
 export interface Api {
   getSettings(): Promise<Settings>;
   setSettings(p: Partial<Settings> | Record<string, unknown>): Promise<Settings>;
@@ -142,6 +154,8 @@ export interface Api {
   setTheme(theme: string): Promise<void>;
   log(...a: unknown[]): Promise<void>;
   relaunch(): Promise<void>;
+  checkUpdate(force?: boolean): Promise<UpdateInfo>;
+  updateLater(): Promise<UpdateInfo>;
   selfUsage(): Promise<{ cpu: number; mem: number; gpu: boolean }>;
   displays(): Promise<{ id: string; label: string; primary: boolean; current: boolean; w: number; h: number }[]>;
   setFullscreen(on: boolean, displayId?: string): Promise<boolean>;

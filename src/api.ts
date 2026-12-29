@@ -212,6 +212,8 @@ export async function createApi(role: 'main' | 'overlay' = 'main'): Promise<Api>
     answerApproval: c('approval:answer') as Api['answerApproval'],
     pendingApprovals: c('approval:pending') as Api['pendingApprovals'],
     openExternal: c('shell:openExternal') as Api['openExternal'],
+    checkUpdate: c('update:check') as Api['checkUpdate'],
+    updateLater: c('update:later') as Api['updateLater'],
     copy: async (text: string) => {
       await navigator.clipboard.writeText(String(text)).catch(() => {});
     },

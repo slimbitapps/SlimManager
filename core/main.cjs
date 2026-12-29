@@ -29,6 +29,7 @@ const { Boost, detectGame } = require('./lib/boost.cjs');
 const { Tweaks } = require('./lib/tweaks.cjs');
 const { cleanLayout, cleanLook } = require('./lib/layout.cjs');
 const { appIcon } = require('./icons.cjs');
+const { Updates, fetchLatest } = require('./lib/updates.cjs');
 
 // Wächter-Modus: dieselbe Datei/Programm, nur mit anderer Aufgabe (siehe tweaks.cjs)
 if (process.argv.includes('--watchdog')) {
@@ -69,6 +70,8 @@ const pairing = new Pairing({
 const monitor = new Monitor();
 const tweaks = new Tweaks({ dir: USERDATA, log: (...a) => log('tweaks', ...a) });
 const boost = new Boost({ tweaks });
+// Im Testmodus wird nie das echte GitHub gefragt (nur eine Test-Adresse, wenn angegeben)
+const updates = new Updates({ version: VERSION, ...(isTest ? { latest: async () => (process.env.SM_UPDATE_URL ? fetchLatest(process.env.SM_UPDATE_URL) : null) } : {}) });
 
 let server = null;
 let addresses = [];
@@ -751,6 +754,9 @@ const RPC = {
   'shell:openExternal': (url) => openExternal(url),
   'app:log': (...a) => log('ui', ...a.slice(0, -1)),
   'self:usage': () => selfUsage(),
+  /** Neue Version? force = Knopf "Jetzt prüfen" (geht auch, wenn die automatische Prüfung aus ist) */
+  'update:check': (force) => (force === true || settings.data.app.updateCheck ? updates.check(force === true) : updates.state(false)),
+  'update:later': () => updates.dismiss(),
   // Test-Zugriff (nur im Testmodus)
   'test:state': () =>
     isTest

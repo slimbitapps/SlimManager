@@ -70,6 +70,8 @@ kein Konto, keine Werbung, alles lokal.
 - Prozessliste: eingefrorene Programme sind markiert und lassen sich einzeln auftauen, der Boost läuft weiter
 - Klick-Test: Der Boost sieht nur die Test-Programme (SM_TEST_DIR) – echte Programme auf dem Rechner bleiben unberührt
 - Liste „Eingeschränkt“ mit „Freigeben“ pro App; Hinweis + „Als Administrator neu starten“, wenn Rechte fehlen
+- Update-Hinweis beim Öffnen (core/lib/updates.cjs): vergleicht mit dem neuesten GitHub-Release, abschaltbar. Wirkt ab 1.1 –
+  die 1.0 kennt die Prüfung noch nicht. Jede Veröffentlichung braucht deshalb eine neue Versionsnummer (package.json, Cargo.toml)
 - Nativer Helfer (src-tauri/src/helper.rs, `SlimManager.exe --slim-helper`) ersetzt alle PowerShell-Helfer und netstat
   → Windows-Grundlast deutlich kleiner; Kern mit kleinerem JavaScript-Speicher, misst ohne Zuschauer nur alle 10 s
 - Nächster großer Schritt für Größe/RAM: Kern von Node.js nach Rust portieren (Node-Laufzeit = ~110 MB der App)

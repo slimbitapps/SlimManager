@@ -7,9 +7,9 @@ import { BoostView } from './components/Boost';
 import { PhoneView } from './components/Phone';
 import { SettingsDialog } from './components/Settings';
 import { ApprovalPrompt, HotspotGuide } from './components/Hotspot';
-import { Toasts, BoostSummaryDialog, BoostFlash } from './components/Feedback';
+import { Toasts, BoostSummaryDialog, BoostFlash, UpdateCard } from './components/Feedback';
 import { Logo } from './components/ui';
-import { IconGrid, IconList, IconBolt, IconPhone, IconSettings, IconHelp } from './icons';
+import { IconGrid, IconList, IconBolt, IconPhone, IconSettings, IconHelp, IconDownload } from './icons';
 import type { ReactNode } from 'react';
 
 export function App() {
@@ -39,6 +39,7 @@ export function App() {
       )}
       {dialog?.kind === 'settings' && <SettingsDialog tab={dialog.tab} />}
       {dialog?.kind === 'hotspot' && <HotspotGuide />}
+      {onboarded && !showIntro && !fullscreen && <UpdateCard />}
       <BoostSummaryDialog />
       <BoostFlash />
       <ApprovalPrompt />
@@ -52,6 +53,7 @@ function Sidebar() {
   const boost = useStore((s) => s.boost);
   const phones = useStore((s) => s.info?.clients.length ?? 0);
   const stats = useStore((s) => s.stats);
+  const update = useStore((s) => s.update);
   const items: [View, string, ReactNode, ReactNode?][] = [
     ['dashboard', t('nav.dashboard'), <IconGrid size={19} key="d" />],
     ['processes', t('nav.processes'), <IconList size={19} key="p" />, stats?.procCount ? <span className="nav-count">{stats.procCount}</span> : null],
@@ -73,6 +75,12 @@ function Sidebar() {
           </button>
         ))}
       </div>
+      {update?.available && (
+        <button className="side-update" onClick={() => window.api.openExternal(update.url)} title={t('update.get')} data-testid="update-pill">
+          <IconDownload size={16} />
+          {t('update.pill', { v: update.latest || '' })}
+        </button>
+      )}
       <div className="side-mini">
         <MiniStat label="CPU" v={stats?.cpu} />
         <MiniStat label="GPU" v={stats?.gpu} />

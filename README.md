@@ -32,7 +32,8 @@ Free · no ads · no account · no cloud · scan a QR code and your phone become
 
 Der moderne Task-Manager für Gamer – für Windows und Mac. Komplett anpassbar, mit Game Boost und Live-Werten aufs Handy.
 
-**Alles bleibt lokal.** Keine Datensammlung, kein Konto, kein Internet nötig.
+**Alles bleibt lokal.** Keine Datensammlung, kein Konto, kein Internet nötig. (Beim Öffnen fragt SlimManager nur GitHub nach der neuesten
+Versionsnummer – abschaltbar unter Einstellungen → „Nach Updates suchen“.)
 
 ## Installieren
 
